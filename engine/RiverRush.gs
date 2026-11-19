@@ -30,17 +30,34 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D113  2026-11-19';
+var RRX_BUILD = 'RiverRush.gs D113b  2026-11-20';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 var RR_LBL_DUR = 'EventDuration', RR_LBL_CYCLE = 'cycleRounds', RR_LBL_PART = 'Participation override (all segments)';
 var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places', RR_PICKS = 'data_rr_picks';
 var RR_MIN_FINISHES = 30;          // a place distribution on fewer round finishes reads the next, wider pool
 var RR_PLACES_N = 5;               // groupSize: places per round
+// D113b: index columns a pull may fill with something else (an item id, a date, a 0-based index). A value past
+// these bounds is SKIPPED and counted on the Status column - growing an array to it is what threw 'Invalid array
+// length' (V8's limit on an array's size) and took the whole local sim down with it.
+var RR_MAX_ROUND = 200, RR_MAX_PLACE = 20, RR_MAX_SLOT = 20, RR_MAX_DAY = 60;
+var _rrSkips = {};
+function rrSkip_(sheet, what){ var k = sheet + ': ' + what; _rrSkips[k] = (_rrSkips[k] || 0) + 1; }
+/** The rows skipped for out-of-range indexes, as one line ('' when none). */
+function rrSkipNote_(){
+  var o = [];
+  for (var k in _rrSkips) o.push(k + ' x' + _rrSkips[k]);
+  return o.length ? 'rows skipped (index out of range): ' + o.join('; ') : '';
+}
+/** A stack line for an error message (Apps Script names the file and line). */
+function rrErr_(name, e){
+  var st = String((e && e.stack) || '').split(/\r?\n/).filter(function(l){ return /RiverRush|EcoGainsSim/.test(l); })[0] || '';
+  return [[name + ' error: ' + (e && e.message ? e.message : e) + (st ? ' (' + st.trim() + ')' : '')]];
+}
 var RR_BOOSTERS = ['Red', 'Chuck', 'Bomb', 'Slingshot', 'Shuffle', 'Comet'];
 var RR_UNLIMITED = ['Unlimited Lives', 'UL Red', 'UL Chuck', 'UL Bomb'];
 var _rrCache = {};
 /** Clears every River Rush memo (called by resetModuleCaches_; a custom function execution starts empty anyway). */
-function rrReset_(){ _rrCache = {}; }
+function rrReset_(){ _rrCache = {}; _rrSkips = {}; }
 
 // ---- config: the Ri sheet ----------------------------------------------------------------------
 /** Every block on Ri: { label: { label, rounds: [{k, req, loop, bundles: [{res: amt}]}], lb, row } }. A block = a
@@ -62,6 +79,7 @@ function rrBlocks_(){
       if (k == null) break;
       k = Math.round(k);
       var s = Math.max(1, Math.round(num(row[h['bundle']])));
+      if (!(k >= 1 && k <= RR_MAX_ROUND) || s > RR_MAX_SLOT){ rrSkip_(RR_SHEET + ' ' + lab, 'round ' + k + ' bundle ' + s); continue; }
       if (!rounds[k]){ rounds[k] = { k: k, req: 0, loop: 0, bundles: [] }; ks.push(k); }
       var R = rounds[k];
       if (!(R.req > 0)) R.req = num(row[h['levels req']]);
@@ -139,7 +157,7 @@ function rrRuns_(){
   var t = rrRead_(RR_RUNS, ['segment', 'payer_flag', 'participant_instances']);
   if (!t) return (_rrCache.runs = null);
   var dc = [];
-  for (var key in t.h){ var m = /^d(\d+)$/.exec(key); if (m) dc.push({ d: +m[1], c: t.h[key] }); }
+  for (var key in t.h){ var m = /^d(\d+)$/.exec(key); if (m && +m[1] >= 1 && +m[1] <= RR_MAX_DAY) dc.push({ d: +m[1], c: t.h[key] }); }
   dc.sort(function(a, b){ return a.d - b.d; });
   if (!dc.length) return (_rrCache.runs = null);
   var out = {}, n = 0;
@@ -165,6 +183,7 @@ function rrDays_(){
   for (var j = 1; j < t.v.length; j++){
     var row = t.v[j] || [], seg = segCanon_(row[t.h['segment']]), d = Math.round(num(row[t.h['instance_day']]));
     if (!seg || !(d >= 1)) continue;
+    if (d > RR_MAX_DAY){ rrSkip_(RR_DAYS, 'instance_day ' + d); continue; }
     out.rows[seg + '|' + rrPay_(row[t.h['payer_flag']]) + '|' + d] = row;
     if (d > out.last) out.last = d;
   }
@@ -188,7 +207,8 @@ function rrPlaces_(){
   for (var j = 1; j < t.v.length; j++){
     var row = t.v[j] || [], seg = segCanon_(row[t.h['segment']]);
     var k = Math.round(num(row[t.h['round']])), p = Math.round(num(row[t.h['place']])), f = num(row[t.h['finishes']]);
-    if (!seg || !(k >= 1) || !(p >= 1) || !(f > 0)) continue;
+    if (!seg || !(f > 0)) continue;
+    if (!(k >= 1 && k <= RR_MAX_ROUND) || !(p >= 1 && p <= RR_MAX_PLACE)){ rrSkip_(RR_PLACES, 'round ' + k + ' place ' + p); continue; }
     var pay = (t.h['payer_flag'] != null) ? rrPay_(row[t.h['payer_flag']]) : 'ALL';
     var segs = (seg === SEG_ALL) ? [SEG_ALL] : [seg, '*'];
     var pays = (pay === 'ALL') ? ['ALL'] : [pay, 'ALL'];
@@ -224,13 +244,20 @@ function rrPicks_(){
   if (!t) return (_rrCache.picks = null);
   var hasAll = false, sc = t.h['segment'];
   if (sc != null) for (var i = 1; i < t.v.length; i++) if (segCanon_((t.v[i] || [])[sc]) === SEG_ALL){ hasAll = true; break; }
-  var M = {};
+  var M = {}, zero = false, top = 0;
+  for (var z = 1; z < t.v.length; z++){
+    var zs = nsNumOrNull_((t.v[z] || [])[t.h['slot']]);
+    if (zs === 0) zero = true; if (zs > top) top = zs;
+  }
+  var base0 = zero && top <= RR_MAX_SLOT - 1;      // a 0-based slot (m_item as logged): shift to 1-based
   for (var j = 1; j < t.v.length; j++){
     var row = t.v[j] || [];
     if (sc != null && hasAll && segCanon_(row[sc]) !== SEG_ALL) continue;
     var k = Math.round(num(row[t.h['round']])), p = Math.round(num(row[t.h['place']]));
-    var s = Math.round(num(row[t.h['slot']])), n = num(row[t.h['picks']]);
-    if (!(k >= 1) || !(p >= 1) || !(s >= 1) || !(n > 0)) continue;
+    var s = Math.round(num(row[t.h['slot']])) + (base0 ? 1 : 0), n = num(row[t.h['picks']]);
+    if (!(n > 0)) continue;
+    if (!(k >= 1 && k <= RR_MAX_ROUND) || !(p >= 1 && p <= RR_MAX_PLACE) || !(s >= 1 && s <= RR_MAX_SLOT)){
+      rrSkip_(RR_PICKS, 'round ' + k + ' place ' + p + ' slot ' + s); continue; }
     var a = (M[k + '|' + p] = M[k + '|' + p] || []);
     while (a.length < s) a.push(0);
     a[s - 1] += n;
@@ -382,6 +409,7 @@ function ECOGAINS_RR(payer, percentile, nonce){
       var has = c.W > 0;
       var st = [c.status].concat(c.miss).filter(function(x){ return x; }).join('; ');
       if (RN && D < cfg.dur) st = (st ? st + '; ' : '') + 'the data carries ' + D + ' days';
+      var sk = rrSkipNote_(); if (sk) st = (st ? st + '; ' : '') + sk;
       out.push([segLabel_(sg, ds), isAll ? 'each segment\'s own' : (lad ? lad.label : 'none'),
                 lad ? lad.rounds.length : '', lad ? lv.first : '', lad ? lv.loop : '',
                 blank(part), has ? c.W : '', blank(rrDayVal_(sg, py, D, 'levels_cum_' + P)),
@@ -392,7 +420,7 @@ function ECOGAINS_RR(payer, percentile, nonce){
                 has ? c.valMean : '', has ? c.valQ : '', (has && part != null) ? c.valMean * part : '', st]);
     });
     return out;
-  } catch (e){ return [['ECOGAINS_RR error: ' + e.message]]; }
+  } catch (e){ return rrErr_('ECOGAINS_RR', e); }
 }
 
 /** @customfunction
@@ -426,5 +454,5 @@ function ECOGAINS_RR_ROUNDS(payer, segment, nonce){
     if (!RN) out.push(['Waiting for ' + RR_RUNS + ' (PROMPT_rr_data.md): the clear shares fill in when it lands.']);
     var w = out.reduce(function(a, r){ return Math.max(a, r.length); }, 0);
     return out.map(function(r){ var x = r.slice(); while (x.length < w) x.push(''); return x; });
-  } catch (e){ return [['ECOGAINS_RR_ROUNDS error: ' + e.message]]; }
+  } catch (e){ return rrErr_('ECOGAINS_RR_ROUNDS', e); }
 }

@@ -177,6 +177,20 @@ function GATES(){
   gate('R8 ALL pools the member segments', !rAll || rAll[H.indexOf('Participants replayed')] === memW,
        rAll ? rAll[H.indexOf('Participants replayed')] + ' of ' + memW : 'no ALL in this dump');
 
+  // ---- R11 (D113b) an index column holding an id / epoch value must not take the local sim down
+  const pk2 = picks.concat([['ALL', 1, 1, 1793664000000, 3], ['ALL', 3e9, 1, 1, 2]]);
+  const pl2 = places.concat([['20-39', 'PAYER', 1, 4294967296, 5]]);
+  data['data_rr_picks'] = { values: pk2, merges: [] }; data['data_rr_places'] = { values: pl2, merges: [] }; reset();
+  const o11 = ECOGAINS_RR(PAY, 'p50', 0), r11 = o11.find(r => segCanon_(String(r[0])) === SEG);
+  gate('R11 huge slot / round / place values are skipped, not grown into an array', !!r11 && !/error/i.test(String(o11[0][0])) &&
+       /rows skipped/.test(String(r11[r11.length - 1])) && close(r11[H.indexOf('VALUE per participant (mean)')], value / W),
+       r11 ? String(r11[r11.length - 1]).slice(0, 140) : String(o11[0][0]));
+  const pk0 = picks.slice(0, 1).concat(picks.slice(1).map(r => [r[0], r[1], r[2], r[3] - 1, r[4]]));
+  data['data_rr_picks'] = { values: pk0, merges: [] }; data['data_rr_places'] = { values: places, merges: [] }; reset();
+  const E0 = rrRoundE_(SEG, PAY, rrLadder_(SEG), 0);
+  gate('R11 a 0-based slot column (m_item as logged) is read 1-based', E0.w.every((x, i) => close(x, w1[i], 1e-9)));
+  put();
+
   // ---- R9 no pull
   ['data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks'].forEach(k => delete data[k]); reset();
   const o0 = ECOGAINS_RR('NONPAYER', 'p50', 0), r0 = o0.find(r => String(r[0]) === '0-9');
