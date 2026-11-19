@@ -136,6 +136,36 @@ Not paid (all-zero punch-card columns): Avatar, 1–6-star Dly, COOP Token.
 
 Given RR_v2 == RR and no calendar change, the carried stub is exactly correct for the current comparison; the machinery above only matters if a future redesign (e.g., the Lava Quest weekend-daily proposal, reward re-tuning, or duration change) actually touches River Rush.
 
+## 2026-11 comeback: a new event, priced bottom-up (D113)
+
+River Rush comes back on the redesigned calendar as a **new** event (neither `cal_curr` nor `cal_new` runs it yet;
+`data_gains` carries only stray rows, 3-15 recipients per cell). The old `RR` / `RR_v2` collection path does not
+apply to it.
+
+- **Config sheet `Ri`** (`builders/_build_ri.py` -> `display/Ri_v1.xlsx`, from the live server JSON
+  `builders/ri_server_config.json`). It has one block per segment (0-9, 10-19, 20-39, 40-99, 100+; 250+ reads 100+),
+  each pre-filled with the server ladder, plus an `AS RAN` block below `SIM PART`. Each block has one row per
+  (round, bundle): Levels Req and Loopback on bundle 1, then the 22 reward columns. The JSON equals the old table
+  bundle for bundle (75 of 75) once `UnlimitedBooster1/2/3` = UL Red / Chuck / Bomb, which confirms that mapping.
+  The old layout's stone "variable rewards" (20 coins) are not in the server config and are dropped.
+- **Model (`engine/RiverRush.gs`).**
+  - Rounds cleared = each participant's real runs of consecutive wins (`data_rr_runs`), replayed on the segment's
+    ladder for `EventDuration` days. There is no streak model: it works for any requirement edit.
+  - Place = measured (`data_rr_places`).
+  - Bundle = the measured picks while a round's bundles are as they ran. Otherwise the finisher at place p takes the
+    p-th most valuable bundle on item_vals. In the server order the "Top" slot is often the cheapest: round 1 is
+    30 coins against 10 minutes of UL Chuck at 122.
+- **Local sim** at `Ri!AI1`:
+  - `ECOGAINS_RR(payer, percentile)` gives one row per segment: the ladder facts, participation, levels, rounds
+    (pct and mean, loop rounds), the replay of the as-ran ladder against the measured rounds, coins / SPT / SPT x2
+    minutes / boosters / unlimited minutes / VALUE per participant, and value per player online.
+  - `ECOGAINS_RR_ROUNDS(payer, segment)` gives one row per round: who clears it, the place shares, how the bundle is
+    chosen, the take chance of each bundle, and what one clear pays.
+  - Both show the ladder and "waiting for data_rr_runs" until the pull lands (`PROMPT_rr_data.md`).
+- **Open.** The calendar lane (cal_new instances x reach, change summary, card sim rungs) is still to build.
+  Behaviour is held as it was: a harder ladder does not make people play more or buy more continues. A shorter event
+  = the first N days of a measured one.
+
 ## Sources
 
 - `D:\_projects\r_liveops_2_sim_work\DRBLRiver Rush180526085745.pdf` — design doc "River Rush Bots and Improvements — H2/2024" (22 pp.): hypothesis, feature breakdown, scarcity system, FTUE/UX copy, edge cases, analytics list, offline behaviour, ghosts, beacon configuration variables, matchmaking & group-size Q&A.

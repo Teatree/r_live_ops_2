@@ -79,7 +79,9 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
                        // 'cum real token req' column (Z), an empty per-gate 'accuracy' column (AB); base HH unchanged (16..64)
                        v3z4: '_mockdata_v3z4.json',
                        // LiveOpsCal_NS_HH_segs (3), 2026-11-19 17:21 export
-                       v3z5: '_mockdata_v3z5.json' };
+                       v3z5: '_mockdata_v3z5.json',
+    // LiveOpsCal_NS_HH_segs (5), 2026-11-19 21:52 export, with display/Ri_v1.xlsx overlaid (D113: River Rush)
+    v3z6: '_mockdata_v3z6.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';

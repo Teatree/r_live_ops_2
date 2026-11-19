@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D112  2026-11-19';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D113  2026-11-19';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -3042,6 +3042,7 @@ function tofCycleMode_(){ return (_tofInFlight || _tofSynthBusy) ? '|noToF' : ''
 // sweeps again starts from exactly what a fresh recalculation would. A memo that outlives the
 // state it was computed from is how the D26 cutoff gate read the 175 above (D62).
 function resetModuleCaches_(){
+  if (typeof rrReset_ === 'function') rrReset_();           // D113: RiverRush.gs
   _rmLiveCache = null; _rmLiveCell = {};                 // D77: data_rm_pace matchables
   _variantSpecCache = {}; _calLaneSet = null;            // D73
   _rmPaceCache = null;                                   // D72: data_rm_pace memo
@@ -7896,6 +7897,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_streaks','data_event_inst',
   'data_ns_rounds','data_ns_progress',   // D106: Night Sky round claims and the streak-progress curve
   'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
+  'Ri','data_rr_runs','data_rr_days','data_rr_places','data_rr_picks',   // D113: River Rush (RiverRush.gs, the Ri local sim)
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.

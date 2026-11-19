@@ -1,0 +1,613 @@
+{
+  "groupSize": 5,
+  "groupMaxFillTimeMinutes": 5,
+  "requiredPlayerLevel": 1,
+  "requiredSagaLevel": 42,
+  "cycleRounds": true,
+  "rounds": [
+    {
+      "levels": 5,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "HardCoin",
+            "amount": 30
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Pre-Bomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 10
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 6,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "CherryBomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Chuck",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 10
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 10,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedBooster3",
+            "amount": 20
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassToken",
+            "amount": 20
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 15,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "HardCoin",
+            "amount": 55
+          },
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 20
+          }
+        ],
+        [
+          {
+            "item": "CherryBomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Chuck",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 8,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "Pre-Chuck",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 10,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "HardCoin",
+            "amount": 50
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Pre-Bomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 12,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "Slingshot",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassToken",
+            "amount": 30
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 15,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "Pre-Bomb",
+            "amount": 1
+          },
+          {
+            "item": "UnlimitedLives",
+            "amount": 30
+          }
+        ],
+        [
+          {
+            "item": "CherryBomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Pre-Chuck",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 17,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "HardCoin",
+            "amount": 70
+          },
+          {
+            "item": "SeasonPassToken",
+            "amount": 30
+          },
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster3",
+            "amount": 15
+          },
+          {
+            "item": "Slingshot",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 8,
+      "loopbackPoint": true,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 20
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Pre-Bomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Chuck",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 10,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "Slingshot",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 10
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassToken",
+            "amount": 30
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 12,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "CherryBomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Pre-Red",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassToken",
+            "amount": 30
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 15,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "HardCoin",
+            "amount": 65
+          }
+        ],
+        [
+          {
+            "item": "Pre-Bomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 15
+          }
+        ],
+        [
+          {
+            "item": "Slingshot",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 15
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 17,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 20
+          }
+        ],
+        [
+          {
+            "item": "CherryBomb",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "Slingshot",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassToken",
+            "amount": 30
+          }
+        ]
+      ]
+    },
+    {
+      "levels": 25,
+      "loopbackPoint": false,
+      "rewardCandidates": [
+        [
+          {
+            "item": "UnlimitedBooster1",
+            "amount": 30
+          },
+          {
+            "item": "Slingshot",
+            "amount": 1
+          },
+          {
+            "item": "HardCoin",
+            "amount": 150
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedLives",
+            "amount": 60
+          },
+          {
+            "item": "SeasonPassToken",
+            "amount": 50
+          }
+        ],
+        [
+          {
+            "item": "UnlimitedBooster2",
+            "amount": 30
+          }
+        ],
+        [
+          {
+            "item": "Shuffle",
+            "amount": 1
+          }
+        ],
+        [
+          {
+            "item": "SeasonPassMultiplier2x",
+            "amount": 30
+          }
+        ]
+      ]
+    }
+  ],
+  "closingTimeMinutes": 1,
+  "configuration": "RiverRush",
+  "assetBundle": "event-river-rush",
+  "optInEnabled": true,
+  "botsEnabled": true,
+  "botDefinitionAssetTag": "bot-definitions",
+  "botDefinitionFile": "river_rush_ghosts_reupload.json",
+  "desiredBotCounts": {
+    "easy": 1,
+    "medium": 1,
+    "hard": 1,
+    "extreme": 1
+  },
+  "notificationConfig": {
+    "sendStartNotifications": true,
+    "startNotificationLocalizationTitle": "NOTIFICATIONS/RiverRushStartingNotificationTitle",
+    "startNotificationLocalization": "NOTIFICATIONS/RiverRushStartingNotification",
+    "sendEndNotifications": false,
+    "hoursBeforeEndNotification": 1,
+    "endNotificationLocalizationTitle": "NOTIFICATIONS/EvenEndNotificationTitle",
+    "endNotificationLocalization": "NOTIFICATIONS/EventEndingNotification",
+    "sendUnsubmittedNotifications": false,
+    "minutesBeforeUnsubmittedNotification": 10,
+    "sendReminderNotifications": false,
+    "reminderTimeMinutes": 15,
+    "reminderLocalizationTitle": "NOTIFICATIONS/EventReminderNotificationTitle",
+    "reminderLocalization": "NOTIFICATIONS/EventReminderNotification",
+    "sendWarningNotifications": false,
+    "warningTimeMinutes": 15,
+    "warningLocalizationTitle": "NOTIFICATIONS/EventWarningNotificationTitle",
+    "warningLocalization": "NOTIFICATIONS/EventWarningNotification"
+  }
+}
