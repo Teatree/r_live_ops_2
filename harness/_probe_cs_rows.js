@@ -3,6 +3,8 @@
 //   node harness/_probe_cs_rows.js [--data v3z3] [--seg ALL] [--payer All] [--fix ns-base|all-base] [--tol 1e-6]
 //     --fix ns-base   NS_v2 := NS and NS_v2_weekday := NS_weekday (Night Sky identical on both sides)
 //     --fix all-base  every X_v2 := X (and the two weekday twins): no config differs anywhere
+//     --fix hh-cur    base HH := HH_v2's 0-9 block (Tiles + its cumulative token column + header) in EVERY block:
+//                     today's game as one board sequence for everyone, on the corrected tile counts
 //     --asis          keep the dump's export_scale (default: rebuilt from its feed, as Fill change summary does)
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +44,20 @@ function PROBE(){
         kb.forEach((br, i) => { if (kv[i] != null) for (let c = 3; c < B[br].length; c++) V[kv[i]][c] = B[br][c]; });
       });
     });
+  }
+  if (fix === 'hh-cur' && data['HH'] && data['HH_v2']){
+    const B = data['HH'].values, V = data['HH_v2'].values;
+    const lab = (r) => String((r || [])[0] == null ? '' : r[0]).trim();
+    const gates = (M, seg) => { const r0 = M.findIndex(r => lab(r) === seg), o = [];
+      if (r0 < 0) return o; for (let q = r0 + 1; q < M.length && q < r0 + 12; q++){ if (/^Gate\s*\d+/i.test(lab(M[q]))) o.push(q); else if (o.length) break; } return o; };
+    const hdrV = V.findIndex(r => (r || []).some(x => String(x || '').trim() === 'Gate number'));
+    const cols = []; (V[hdrV] || []).forEach((x, c) => { const t = String(x || '').trim().toLowerCase();
+      if (/^tiles/.test(t) || COLL_CUM_RE.test(t)) cols.push(c); });
+    const src = gates(V, '0-9');
+    const hdrB = B.findIndex(r => (r || []).some(x => String(x || '').trim() === 'Gate number'));
+    cols.forEach(c => { B[hdrB][c] = V[hdrV][c]; });
+    ['0-9', '10-19', '20-39', '40-99', '100+'].forEach(seg => gates(B, seg).forEach((r, i) => {
+      if (src[i] != null) cols.forEach(c => { B[r][c] = V[src[i]][c]; }); }));
   }
   if (fix === 'all-base'){
     Object.keys(data).forEach(k => {
