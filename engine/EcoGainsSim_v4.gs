@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D109  2026-11-18';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D110  2026-11-19';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -852,7 +852,7 @@ function newLbSim_(cat, seg, payer, ctx){
   var meas = measuredRowCore_(cat, seg, payer, ctx.ds);
   if (!ctx.calNewOk) return meas;
   var walk = newLbWalk_(cat, seg, payer, ctx);
-  if (_baseSide || !anyAmount_(meas)) return walk;
+  if (_baseSide || _cardModelLevel || !anyAmount_(meas)) return walk;   // D110: the card sim reads the walk
   var cur = newLbAnchor_(cat, seg, payer);            // the export carries it: level from the data
   if (!cur) return walk;
   var out = zeroRow_();
@@ -2295,6 +2295,18 @@ function anchorOne_(m, c, n){
 // redesign side was scaled twice and the two sides were on different levels: identical calendars and configs gave
 // 0-9 NONPAYER Daily Gift envelopes 0.33 (current) vs 1.66 (redesign) per season and Col - Sets 18.5 -> 42 coins.
 var _cardModelLevel = false;
+// D110 (2026-11-19): D109 was half a mode. It switched off ONE of the export anchors (this function) and left two more
+// on (simToF's D82 anchoring, newLbSim_'s), and - the worse half - every value computed while the flag was on landed
+// in a cache that is keyed without it (the ToF ticket income, the SPT totals, the buff-minute totals). The gains
+// model's own rows then depended on whether the card sim had run first in the same execution: on LiveOpsCal_NS_HH_segs
+// (2026-11-19), 0-9 NONPAYER, identical calendars and configs, the ToF row read HC 13.41 when it was priced before
+// the collection rows and 9.55 after them (the card sim had cached its model-level ticket income under the plain
+// key), and the card sim's two sides climbed the Season Pass on different SPT totals (1,000 vs 964: ToF's SPT at the
+// bare walk on one side, at the export's level on the other) - so Col - Sets moved with nothing changed.
+// Now (1) every export anchor stands down under _cardModelLevel exactly where it does under _baseSide, and (2) every
+// cache a model-level value can reach is keyed by the mode (cacheMode_). Rule of thumb (D62): a value computed
+// under a mode flag never lands in a cache a caller in another mode reads.
+function cacheMode_(){ return (_baseSide ? '|B' : '') + (_cardModelLevel ? '|M' : ''); }
 function exportAnchorBottomUp_(cat, seg, payer, ctx, row){
   if (!EXPORT_ANCHORED || _baseSide || _cardModelLevel || !row || seg === 'A. 0' || seg === 'A.0') return row;
   if (PACK_ANCHOR_SKIP[cat] && cat !== 'Season Pass (Free)') return row;
@@ -2932,7 +2944,7 @@ var _tofIncomeCache = {};
 // `measured` (D61): the ticket income of the MEASURED side - dailySeries_ isNew = false - for the
 // anchor run; cached under its own key so the two sides never read each other's stream.
 function tofTicketIncome_(seg, payer, ctx, skip, measured){
-  var key = seg + '|' + payer + (measured ? '|meas' : '');
+  var key = seg + '|' + payer + (measured ? '|meas' : '') + cacheMode_();   // D110: keyed by the mode
   if (!skip && _tofIncomeCache[key]) return _tofIncomeCache[key];
   var days = [], d;
   for (d = 0; d < DAILY_DAYS; d++) days.push(0);
@@ -3137,7 +3149,7 @@ function simToF(seg, payer, ctx, cat){
   // and the same config it priced 0-9 NONPAYER at 62 coins where Variant A earned 15 - +4.6% of all
   // coins before any config moved, plus the Season Pass tier its extra SPT bought. tofSynth_ is the
   // same walk over cal_curr on the base ToF sheet with the measured ticket income.
-  if (EXPORT_ANCHORED && !_baseSide && !TOF_SPEND_IN_ROW){
+  if (EXPORT_ANCHORED && !_baseSide && !_cardModelLevel && !TOF_SPEND_IN_ROW){   // D110: not for the card sim
     var expT = measuredRowCore_(TOF_CAT, seg, payer, ctx.ds);
     if (anyAmount_(expT)){
       var ancT = tofSynth_(seg, payer);
@@ -4325,7 +4337,35 @@ function nsNote_(key, text){
 }
 /** Every Night Sky note of this execution: the ladder audit first, then what the pricing ran into. */
 function nsNotes_(){
-  return nsLadderAudit_().concat(_nsNotes.slice());
+  return nsLadderChanges_().concat(nsLadderAudit_(), _nsNotes.slice());
+}
+/** D110: what the redesign ladders change against the ladders they replace, as the engine reads them - one line per
+ *  segment and day type that differs, naming each changed round and what changed. A Night Sky DIFF on a cell with no
+ *  line here is not a config change. (LiveOpsCal_NS_HH_segs, 2026-11-19: 40-99 and 100+ round 3 had round 1's rewards
+ *  on both redesign sheets - read as 'no change in the first three rounds' while the row fell 21%.) */
+function nsLadderChanges_(){
+  var out = [], ds;
+  try { ds = Context.get().ds; } catch (e){ return out; }
+  var fmt = function(rew){ return Object.keys(rew || {}).filter(function(k){ return num(rew[k]); }).map(function(k){ return k + ' ' + rew[k]; }).join(', ') || 'nothing'; };
+  segMembers_(ds).forEach(function(seg){
+    [['weekend', 'NS', NS_V2_SHEET], ['weekday', nsBaseWeekdayLadder_(seg) ? NS_WEEKDAY_SHEET : 'NS', NS_V2_WEEKDAY_SHEET]].forEach(function(x){
+      var b = nsLadderOn_(x[1], seg), v = nsLadderOn_(x[2], seg);
+      if (!b.length || !v.length) return;
+      var ch = [], added = [];
+      for (var k = 0; k < Math.max(b.length, v.length); k++){
+        var p = b[k], q = v[k];
+        if (p && q && p.req === q.req && JSON.stringify(p.rew) === JSON.stringify(q.rew)) continue;
+        if (p && q) ch.push('round ' + (k + 1) + (p.req !== q.req ? ' (req ' + p.req + ' -> ' + q.req + ')' : '') +
+                            (JSON.stringify(p.rew) !== JSON.stringify(q.rew) ? ' [' + fmt(p.rew) + '] -> [' + fmt(q.rew) + ']' : ''));
+        else if (q) added.push(k + 1);
+        else ch.push('round ' + (k + 1) + ' removed');
+      }
+      if (ch.length || added.length)
+        out.push(x[2] + ' ' + segLabel_(seg, ds) + ' (' + x[0] + ') against ' + x[1] + ': ' +
+                 (ch.length ? ch.join('; ') : 'rounds 1-' + b.length + ' unchanged') + (added.length ? '; new rounds ' + added.join(', ') : ''));
+    });
+  });
+  return out;
 }
 function nsHdr_(row){
   var h = {}; (row || []).forEach(function(x, i){ if (x != null && x !== '') h[String(x).trim().toLowerCase()] = i; });
@@ -5816,7 +5856,7 @@ var COL_REWARD_COLS = [
 function sptTotals_(seg, payer, ctx){
   ctx._spt = ctx._spt || {};
   var mode = tofCycleMode_(), noToF = !!mode;
-  var key = seg + '|' + payer + mode;
+  var key = seg + '|' + payer + mode + cacheMode_();     // D110: the card sim's model level is its own entry
   if (ctx._spt[key]) return ctx._spt[key];
   ctx._sptBusyKeys = ctx._sptBusyKeys || {};
   if (ctx._sptBusyKeys[key]) return { meas: 0, sim: 0 };   // same-key re-entry: none by design (backstop)
@@ -5850,7 +5890,7 @@ function sptTotals_(seg, payer, ctx){
 // True while the total THIS call would read is being computed (the keyed form of the old
 // ctx._sptBusy backstop in simSeasonPass).
 function sptTotalsBusy_(ctx, seg, payer){
-  return !!(ctx._sptBusyKeys && ctx._sptBusyKeys[seg + '|' + payer + tofCycleMode_()]);
+  return !!(ctx._sptBusyKeys && ctx._sptBusyKeys[seg + '|' + payer + tofCycleMode_() + cacheMode_()]);
 }
 
 // '<base>_v2' when that sheet exists and is non-empty, else the base sheet (ratios degrade to 1).
@@ -6111,7 +6151,7 @@ function sptx2MinutesSim_(seg, payer, ctx){
   ctx._x2min = ctx._x2min || {};
   var key = seg + '|' + payer;
   var mode = tofCycleMode_(), noToF = !!mode;          // D62
-  key += mode;
+  key += mode + cacheMode_();                          // D110
   if (ctx._x2min[key] != null) return ctx._x2min[key];
   var ds = ctx.ds, total = 0;
   CATEGORY_ORDER.forEach(function(cat){

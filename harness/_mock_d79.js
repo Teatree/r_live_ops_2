@@ -205,9 +205,14 @@ function GATES(){
   let got = 0; const N = 300;
   for (let k = 0; k < N; k++){ const r = runOneCardSeason_(SEG, PAY, 777 + 13 * k, cfg, cat, pre); got += Number((r.bySource['Daily Gift'] || {}).packs || 0); }
   got /= N;
-  // Bernoulli/attendance noise over 300 seasons: well inside 10% at these counts
-  check('the card sim opens the daily gift\'s envelopes: mean per season = the gains model\'s total (+/-10%)',
-        near(got, dgPacks, 0.10), got.toFixed(2) + ' vs ' + dgPacks.toFixed(2));
+  // Bernoulli/attendance noise over 300 seasons: well inside 10% at these counts.
+  // D109/D110: the card sim reads its inflow at the MODEL level (the album calibration puts it on the data's level),
+  // so it matches the gains model's daily gift priced in that mode - not the export-anchored row above.
+  const dgModel = (() => { const was = _cardModelLevel; _cardModelLevel = true;
+    try { return resultRow_('Daily Gift', SEG, PAY, ctx); } finally { _cardModelLevel = was; } })();
+  const dgModelPacks = PACK_RES.reduce((a, t) => a + Number(dgModel[t] || 0), 0);
+  check('the card sim opens the daily gift\'s envelopes: mean per season = the gains model\'s total at the model level (+/-10%)',
+        near(got, dgModelPacks, 0.10), got.toFixed(2) + ' vs ' + dgModelPacks.toFixed(2) + ' (export-anchored row ' + dgPacks.toFixed(2) + ')');
   const keepAO = CARD_ALWAYS_ON_PACKS;
   try { CARD_ALWAYS_ON_PACKS = false; const c2 = fresh();
         const pre2 = cardSeasonPre_(SEG, PAY, c2);

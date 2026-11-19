@@ -183,6 +183,22 @@ function GATES(){
     gate('B2: the audit reaches the change summary\'s note row and the fill\'s pop-up (nsNotes_ carries it)',
       nsNotes_().length >= draft.length);
   }
+  {
+    // B3 (D110): the change list names exactly the rounds the redesign changes - none on identical sheets, one
+    // line naming round 2 when only round 2's coins move
+    const snap = snapAll();
+    data['NS_v2'] = clone(data['NS']);
+    data['NS_v2_weekday'] = clone(data['NS_weekday'] || data['NS']);
+    fresh();
+    const none = nsLadderChanges_();
+    const b = block('NS_v2', '20-39');
+    data['NS_v2'].values[b.rows[1]][b.col('HC Reward')] = num(data['NS_v2'].values[b.rows[1]][b.col('HC Reward')]) + 7;
+    fresh();
+    const one = nsLadderChanges_();
+    restore(snap);
+    gate('B3: the ladder change list is empty when the redesign sheets equal the base, and names only 20-39 weekend round 2 after its coins move',
+      none.length === 0 && one.length === 1 && /NS_v2 20-39 \(weekend\).*round 2 \[/.test(one[0]) && !/round 1|round 3/.test(one[0]), one.join(' | '));
+  }
 
   // ================================================================ C. THE DATA PATH
   say('\n================ C. MEASURED CLAIMS + THE PROGRESS CURVE (synthetic data_ns_* sheets) ================');
