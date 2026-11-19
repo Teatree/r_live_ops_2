@@ -143,6 +143,8 @@ SHEETS = [
     # D107 (2026-11-18): Night Sky claims per event date x ladder x round (day_type) - the base rounds' rates;
     # data_ns_reach is the same pull summed over the dates (read by the NS local sim sheets, not the engine)
     'data_ns_per_day_reach', 'data_ns_reach', 'data_ns_streak_dist',
+    # D111 (2026-11-19): every active player-day as its runs of consecutive wins (PROMPT_ns_runs.md) - the ladder replay
+    'data_ns_runs',
 ]
 
 # Sheets that have been REBUILT by a builder but not yet imported into the live workbook. The

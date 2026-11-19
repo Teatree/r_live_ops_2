@@ -9,6 +9,12 @@ added to the right of the ladder (nothing in A:AD changes, so the engine reads t
              segment with 3 rounds and one with 10 both list correctly, and adding / removing rounds needs no
              edit): Round % (old) = measured, Round % (new) = simulated, diff in pp, plus the columns the
              simulation is built from. The explanation (with the formula) sits next to it from AU15.
+  AI78:AS..  DAY REPLAY (D111, 2026-11-19) - =ECOGAINS_NS_REPLAY(sheet, AM3): the engine's own round chances when the
+             workbook carries data_ns_runs (PROMPT_ns_runs.md: every active player-day as its runs of consecutive
+             wins). A cleared round is a CHECKPOINT - a loss drops progress back to the last cleared round, never to
+             0 - so a round is priced by replaying the real days on THIS ladder, not as one unbroken streak. While
+             the spill has a row for a round (and AJ4 = 1), Round % (new) and the local sim read it; otherwise the
+             curve rule below. Without the sheet the spill says so in one cell and nothing else changes.
 
 THE RULE (user decisions 2026-11-18; the old side re-based on data_ns_per_day_reach the same day)
   old_k   = data_ns_per_day_reach for (ladder segment, round k): SUM players_claimed / SUM players_active over the
@@ -25,9 +31,11 @@ THE RULE (user decisions 2026-11-18; the old side re-based on data_ns_per_day_re
             claims from 20-39 up (it behaves like data_ns_reach's 'reached', not 'reached_streak'), which is what the
             claim factor below has to undo; on the streak sheet c should sit near 1.
   c(x)    = the claim factor: c_j = old_j / S(O_j) at every OLD round requirement O_j, linear in x between them,
-            flat outside them. It absorbs what S does not see (reached-but-not-claimed, and the ladder segments of
-            data_ns_per_day_reach counting more player-days than the player segments of data_ns_progress) - and, since S is
-            all-days, the weekday / weekend difference of the claims.
+            flat outside them. Claims are AUTOMATIC (user, 2026-11-19), so c is never 'reached but not claimed': it is
+            the difference between what S counts and what the claim fires on - another counter (data_ns_progress), the
+            checkpoints of the old ladder (S is one unbroken streak, a round is not), a different population (player
+            vs ladder segments) and, since S is all-days, the weekday / weekend difference of the claims. Held flat
+            past the old rounds, it is an assumption there; the day replay (AI78) needs no c.
   new_k   = MIN(1, c(X_k / D) x S(X_k / D))   X_k = the round's Cum Streak Req on this sheet, D = event duration.
             D = 1 and X_k = O_k gives the measured rate exactly. D > 1: progress CARRIES OVER between days (user)
             and a player keeps their daily pace, so reaching X in D days = reaching X / D in one.
@@ -250,7 +258,11 @@ def local_sim_formula(seg, r, reward):
            progress_bindings() + curve_bindings('al', '"ALL"') + curve_bindings('py', 'pay_') +
            streak_bindings() + streak_curve('al', '"ALL"') + streak_curve('py', 'pay_') + reach_bindings() +
            'u_v,v_/d_,'
-           'p0_,' + c_expr('u_v') + '*' + s_comb('py', 'u_v') + ',p_,IF(p0_>1,1,IF(p0_<0,0,p0_)),'
+           'p0_,' + c_expr('u_v') + '*' + s_comb('py', 'u_v') + ',pk_,IF(p0_>1,1,IF(p0_<0,0,p0_)),'
+           # D111: the day replay's chances (one event day) for the AJ3 payer when the spill carries every round
+           'rp_,IFERROR(FILTER(INDEX($AL${a}:$AN${b},0,MATCH(pay_,{{"ALL","NONPAYER","PAYER"}},0)),$AI${a}:$AI${b}=seg_),""),'
+           .format(a=R_FIRST, b=R_LAST) +
+           'p_,IF(AND($AJ$4=1,COUNT(rp_)=MAX(1,nr_)),rp_,pk_),'
            'q_,SWITCH(pc_,"p10",0.1,"p25",0.25,"p50",0.5,"p75",0.75,"p90",0.9,"p95",0.95,"p99",0.99,0.5),'
            'n_r,IF(nr_<1,0,IF(pc_="Avg",SUM(p_),IFERROR(MATCH(TRUE,p_<1-q_,0)-1,nr_))),')
     if not reward:
@@ -262,6 +274,19 @@ def local_sim_formula(seg, r, reward):
             'wv_,IF(pc_="Avg",p_,--(SEQUENCE(MAX(1,nr_))<=n_r)),'
             's_,MMULT(TRANSPOSE(wv_),IF(ISNUMBER(rb_),rb_,0)),'
             'IF(n_r=0,"{}","{"&TEXTJOIN(", ",TRUE,IF((s_>0.004)*mk_,hd_&": "&ROUND(s_,2),""))&"}")),"no data")))')
+
+
+R_HDR = 78                                            # the DAY REPLAY block: bar, then the spill (header row R_HDR + 1)
+R_FIRST, R_LAST = R_HDR + 2, R_HDR + 240
+R_COLS = ['AI', 'AJ', 'AK', 'AL', 'AM', 'AN', 'AO', 'AP', 'AQ', 'AR', 'AS']   # the spill's 11 columns
+
+
+def replay_lookup(seg, rnd, col):
+    """The DAY REPLAY spill's value in `col` for (segment, round); an error when the spill has no number there (no
+    data_ns_runs sheet, no rows for the ladder, AJ4 > 1 - the replay is one event day)."""
+    rng = lambda c: '${c}${a}:${c}${b}'.format(c=c, a=R_FIRST, b=R_LAST)
+    return ('LET(x_,IF($AJ$4<>1,NA(),INDEX(FILTER({v},{s}={seg},{r}={rnd}),1)),IF(OR(ISNUMBER(x_),"{col}"="AS"),x_,NA()))'
+            .format(v=rng(col), s=rng('AI'), r=rng('AJ'), seg=seg, rnd=rnd, col=col))
 
 
 def table_formulas(r):
@@ -291,14 +316,17 @@ def table_formulas(r):
     f['AQ'] = (head + 'ARRAYFORMULA(IFERROR(LET(seg_,{s},arm_,$AM$2,dt_,$AM$3,drop_,$AM$4="Yes",cens_,$AP$2="Yes",u_v,{x}/$AJ$4,'.format(s=seg, x=req) +
                progress_bindings() + curve_bindings('al', '"ALL"') + streak_bindings() + streak_curve('al', '"ALL"') +
                reach_bindings() + 'INDEX(' + c_expr('u_v') + ',1,1)),"no data")))')
-    f['AL'] = head + 'IFERROR(MIN(1,$AP{r}*$AQ{r}),"no data"))'.format(r=r)
+    f['AL'] = (head + 'IFERROR(' + replay_lookup('$AI{r}'.format(r=r), '$AJ{r}'.format(r=r), 'AL') + ','
+               'IFERROR(MIN(1,$AP{r}*$AQ{r}),"no data")))').format(r=r)
     f['AM'] = head + 'IFERROR(($AL{r}-$AK{r})*100,""))'.format(r=r)
-    f['AR'] = (head + 'IF({o}="","new round (old = 0)",IF({o}={x},"requirement unchanged","requirement "&{o}&" -> "&{x}))'
+    f['AR'] = (head + 'IF(ISNUMBER(IFERROR(' + replay_lookup(seg, rnd, 'AL') + ',"")),"day replay (data_ns_runs): "&IFERROR(' +
+               replay_lookup(seg, rnd, 'AS') + ',""),'
+               'IF({o}="","new round (old = 0)",IF({o}={x},"requirement unchanged","requirement "&{o}&" -> "&{x}))'
                '&IF($AJ$4>1,", over "&$AJ$4&" days","")'
                '&IF({x}/$AJ$4>MAX(ARRAYFORMULA(IFERROR(' + lets + perday_rows() + 'FILTER(r_req,r_ok)),0))),'
                '", above the old final round: streak curve extended, claim factor held at the last old round",'
                'IF(N({o})=0,", claim factor interpolated",""))'
-               ')'
+               '))'
                ).format(o='$AN{r}'.format(r=r), x=req, h=PG_H, s=seg)
     return f
 
@@ -353,8 +381,10 @@ NOTES = [
      'the final round (PROMPT_ns_streak_curve.md section 2.5).', ''),
     ('Blocks without a header row: only 0-9 keeps its "Round | ... | Cum Streak Req" row on the v2 sheets; every other '
      'block is read with that first header (the columns are shared). The engine does the same.', ''),
-    ('Claim factor c - CALIBRATION. S counts player-days that REACHED x; the old column counts player-days that CLAIMED '
-     'the round, on data_ns_per_day_reach\'s ladder population, for one day type. On today\'s curve they differ '
+    ('Claim factor c - CALIBRATION. Rounds are claimed AUTOMATICALLY, so reaching a round is claiming it: c is not '
+     '"reached but not claimed". It is what S measures differently from the claim - another counter (data_ns_progress), '
+     'one unbroken streak where a round is a checkpoint (see THE DAY REPLAY), and data_ns_per_day_reach\'s ladder '
+     'population, for one day type. On today\'s curve they differ '
      '(C_RANGES), so the curve alone would show a large fake gain on rounds nobody changed. At every OLD round j: '
      'c_j = old_j / S(O_j). On data_ns_streak_dist c should sit near 1 (claims vs reached_streak: 0.9-1.3 today). '
      'Between old requirements c is interpolated linearly in the requirement; below the first and above the last it is held '
@@ -379,6 +409,19 @@ NOTES = [
      'round 1 until the first round that fails (p50: every round at least half the player-days complete; p90: every round '
      'at least 10% complete). The reward cell sums those rounds\' rewards (columns F:AC, HC per streak left out). '
      'Avg = the EXPECTED rounds (SUM P_k) and the expected rewards (SUM P_k x reward_k) per NS-active player-day.', ''),
+    ('THE DAY REPLAY (AI%d, D111)' % R_HDR, 'b'),
+    ('A cleared round is a CHECKPOINT: a lost level drops the progress back to the Cum Streak Req of the last round '
+     'cleared that day, never to 0. Round 1 at 10 and round 2 at 25: a run of 10 clears round 1, and after any number of '
+     'losses a run of 15 clears round 2 - no streak of 25 is needed. The streak curve S above treats every round as one '
+     'unbroken streak, so it cannot tell where the checkpoints are: more, smaller rounds make the top of a ladder easier, '
+     'fewer, bigger rounds harder. data_ns_runs (PROMPT_ns_runs.md) carries every active player-day as its runs of '
+     'consecutive wins in play order, and the engine replays THIS ladder on them: p = 0; for each run r every round with '
+     'Cum Streak Req <= p + r is cleared in order and p becomes the last cleared requirement.', ''),
+    ('With the sheet: a round unchanged up to it (same checkpoints) = its measured claim rate; a changed round = measured '
+     'x replay(this ladder) / replay(old ladder); a NEW round = the replay of this ladder - no claim factor (claims are '
+     'automatic). Columns of the spill: the chance per payer, the two replays, the measured rate, the player-days replayed '
+     'and how the round is priced. Round % (new) and the local sim read it when AJ4 = 1 (the replay is one event day; '
+     'above 1 they keep the curve rule). Not modelled: players playing more or fewer levels because the rewards changed.', ''),
     ('FLAGS', 'b'),
     ('- The engine (EcoGainsSim D107) reads data_ns_per_day_reach and data_ns_streak_dist only together: until the streak '
      'sheet is in the workbook the change summary\'s Night Sky row is priced as before (D106: data_ns_rounds / '
@@ -694,6 +737,15 @@ def write_blocks(ws, day_type, crange):
                                                   font=Font(name=ARIAL, color='FF006100')))
     ws.conditional_formatting.add(rng, CellIsRule(operator='lessThan', formula=['-0.0049'],
                                                   font=Font(name=ARIAL, color='FF9C0006')))
+
+    # ---- the DAY REPLAY spill (D111): the engine's round chances on data_ns_runs ---------------------------------
+    put('AI%d' % R_HDR, 'DAY REPLAY - the engine on data_ns_runs (a loss drops back to the last cleared round). '
+                        'Round % (new) and the local sim read it while AJ4 = 1; without the sheet it says so in one cell.', 'b')
+    sheet_name = 'NS_v2_weekday' if day_type == 'weekday' else 'NS_v2'
+    put('AI%d' % (R_HDR + 1), '=ECOGAINS_NS_REPLAY("%s",$AM$3,sim_refresh!$A$1)' % sheet_name, 'sim')
+    for r in range(R_HDR + 2, R_HDR + 2 + T_ROWS):
+        for col, k in zip(R_COLS, ['sim', 'sim', 'sim', 'simpct', 'simpct', 'simpct', 'simpct', 'simpct', 'datapct', 'sim', 'sim']):
+            style(ws['%s%d' % (col, r)], k)
 
     # ---- notes next to the table --------------------------------------------------------------------------------
     for i, (txt, k) in enumerate(NOTES):

@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D110  2026-11-19';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D111  2026-11-19';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -2049,7 +2049,7 @@ function packRungs_(cat, seg, payer, ctx, instOrdinal, prof){
     return allRungs.length ? { participation: 1, groups: [{ exclusive: false, rungs: allRungs }] } : null;
   }
   if (cat === 'Daily Night Sky Prize'){
-    if (!nsCurve_(seg, payer, ds, 'all')) return null;
+    if (!nsCurve_(seg, payer, ds, 'all') && !nsRunsLadder_(seg)) return null;   // D111
     // D23: each NS instance is ONE day, so it runs exactly one of the two variants — resolve the
     // ladder off that day rather than off the blend. Averaged over the 33 instances the card sim
     // therefore draws the same packs the blended packLane_ prices.
@@ -3055,6 +3055,7 @@ function resetModuleCaches_(){
   _wagerTabCache = {}; _wagerCellCache = {}; _wagerDistCache = {}; _wagerPoolCache = {};   // D103/D104: the wager places
   _micDataCache = undefined;                             // D105: data_mic
   _nsDataCache = undefined; _nsCurveCache = {}; _nsNoteSet = {}; _nsNotes = [];   // D106: Night Sky round data
+  _nsReplayCache = {};                                   // D111: Night Sky ladder replays
   _collBlockCache = {};                                  // D108: per-segment collection blocks
   if (typeof _settleCache !== 'undefined') _settleCache = null;       // EcoGainsSim_Daily.gs
   if (typeof _econPick !== 'undefined') _econPick = null;            // D94 (EcoGainsSim_Daily.gs)
@@ -4077,7 +4078,8 @@ function nsE_(seg, payer, ds, ctx){
   // D106: each round's completion chance comes from nsRoundP_ (the measured claims of data_ns_rounds,
   // changes priced on data_ns_progress), else from the streak survival exactly as before.
   var C = nsCurve_(seg, payer, ds, 'all');
-  if (!C) return null;
+  var RNany = nsRunsLadder_(seg);                              // D111: the replay prices the rounds without a curve
+  if (!C && !RNany) return null;
   var base = readNSLadder_(seg, 'NS');
   if (!base.length) return null;
   var vWeLad = readNSLadder_(seg, NS_V2_SHEET);                // 'NS_v2' = the WEEKEND ladder
@@ -4106,10 +4108,10 @@ function nsE_(seg, payer, ds, ctx){
   return { eBase: eBase, eV2: eV2, eV2Weekday: wd, eV2Weekend: we,
            eBaseWeekday: bWd, eBaseWeekend: bWe,
            split: sh, baseSplit: bsh, hasWeekdayVariant: !!wdLad, hasBaseWeekdayVariant: !!bWdLad,
-           dayTyped: dayTyped, source: C.src,
+           dayTyped: dayTyped, source: RNany ? 'runs' : C.src,
            // D92: the rounds themselves, for pricing a reward added to one of them (nsRungAdd_);
            // D106: with each round's completion chance on each side (p*)
-           ladders: { S: C.S, bWe: base, bWd: bWdL, vWe: vWeLad, vWd: vWdLad, sh: sh, bsh: bsh,
+           ladders: { S: C ? C.S : function(){ return 0; }, bWe: base, bWd: bWdL, vWe: vWeLad, vWd: vWdLad, sh: sh, bsh: bsh,
                       pbWe: pbWe.p, pbWd: pbWd.p, pvWe: pvWe.p, pvWd: pvWd.p } };
 }
 
@@ -4378,14 +4380,15 @@ function nsNumOrNull_(x){
 /** The pull's two Night Sky sheets, indexed: { rounds, progress } (either null when absent / unusable). */
 function nsData_(){
   if (_nsDataCache !== undefined) return _nsDataCache;
-  var out = { rounds: null, progress: null, perDay: null, streak: null };
+  var out = { rounds: null, progress: null, perDay: null, streak: null, runs: null };
   if (NS_ROUND_DATA){
     out.rounds = nsReadRounds_(sheetVals_(NS_ROUNDS_SHEET));
     out.progress = nsReadProgress_(sheetVals_(NS_PROGRESS_SHEET));
     if (NS_PERDAY_READ){
       var pdv = sheetVals_(NS_PERDAY_SHEET);
       out.streak = nsReadStreakDist_(sheetVals_(NS_STREAK_SHEET), nsPerDayBad_(pdv), nsPerDayFinals_(pdv));
-      if (out.streak) out.perDay = nsReadPerDay_(pdv);         // the coherence rule (see NS_STREAK_SHEET)
+      if (NS_RUNS_READ) out.runs = nsReadRuns_(sheetVals_(NS_RUNS_SHEET), nsPerDayBad_(pdv));   // D111
+      if (out.streak || out.runs) out.perDay = nsReadPerDay_(pdv);   // the coherence rule (see NS_STREAK_SHEET)
     }
   }
   return (_nsDataCache = out);
@@ -4503,6 +4506,164 @@ function nsStreakLadder_(seg){
   var keys = segCfgKeys_(seg).map(segCanon_);
   for (var i = 0; i < keys.length; i++) if (D[keys[i]]) return D[keys[i]];
   return null;
+}
+
+// ---- D111 (2026-11-19, user decisions): Night Sky REPLAYED on the real days --------------------------------
+// A cleared round is a CHECKPOINT: a lost level drops the progress back to the Cum Streak Req of the last round
+// cleared that day, never below it (user, 2026-11-19: "the exact rule"). So round 2 at 25 behind round 1 at 10 is a
+// run of 10, then - after any number of losses - a run of 15; not one streak of 25. A streak curve S(x) prices every
+// round as one unbroken streak; on the ladder that ran the measured claims hide the difference, but a changed
+// ladder moves the checkpoints, and the curve cannot see where they are (more, smaller rounds make the top of the
+// ladder easier than one long streak says; fewer, bigger rounds harder).
+// data_ns_runs (PROMPT_ns_runs.md) carries each active player-day as its RUNS of consecutive wins in play order
+// (the claim's own win / loss rule), weighted by the player-days it stands for. The engine replays any ladder on
+// them: progress p = 0; for each run r, every round with Cum Streak Req <= p + r is cleared in order and p becomes
+// the last cleared round's requirement. Share clearing round k = SUM weights of the days that cleared it / SUM
+// weights. Pricing keeps D106's anchor (user decision 2026-11-16):
+//   base round                  its measured claim rate (data_ns_per_day_reach), else the replay of the base ladder
+//   redesign round with a base  measured x replay(new ladder)_k / replay(base ladder)_k - EXACTLY the measured rate
+//   round k                     when the two replays agree (same checkpoints up to round k)
+//   a NEW round                 the replay of the new ladder (claims are automatic: no claim factor)
+// The replay is read per (ladder, payer, day type) - the ladder the segment plays (250+ the 100+ ladder) - and
+// takes precedence over every curve when the sheet carries the cell; the per-day claims are read with it (the two
+// share one denominator). One event day: progress resets at the day's start. Not modelled: players playing more or
+// fewer levels because the rewards changed (the replay holds the days as they were played). No sheet, or
+// NS_RUNS_READ = false = D110 bit for bit.
+var NS_RUNS_READ = true, NS_RUNS_SHEET = 'data_ns_runs';
+var _nsReplayCache = {};
+/** data_ns_runs -> { canonical ladder: { payer | 'ALL': { 'weekday' | 'weekend' | 'all': [{w, runs:[...]}] } } }, or
+ *  null. Rows of another arm than ANCHOR_ARM and rows on a `bad` date (when the sheet has event_date) are skipped. */
+function nsReadRuns_(v, bad){
+  if (!v || v.length < 2) return null;
+  var h = nsHdr_(v[0]);
+  if (h['ladder'] == null || h['runs'] == null || h['player_days'] == null) return null;
+  var out = {}, n = 0, dropped = 0;
+  var push = function(lad, p, d, rec){
+    var a = (((out[lad] = out[lad] || {})[p] = out[lad][p] || {})[d] = out[lad][p][d] || []);
+    a.push(rec);
+  };
+  for (var j = 1; j < v.length; j++){
+    var r = v[j];
+    if (!r || r[h['ladder']] == null || r[h['ladder']] === '') continue;
+    if (ANCHOR_ARM && h['config_arm'] != null && String(r[h['config_arm']] || '').trim().indexOf(ANCHOR_ARM) !== 0) continue;
+    if (h['event_date'] != null && bad && bad[nsDateKey_(r[h['event_date']])]){ dropped++; continue; }
+    var w = num(r[h['player_days']]);
+    if (!(w > 0)) continue;
+    var runs = String(r[h['runs']] == null ? '' : r[h['runs']]).split(/[,;\s]+/)
+      .map(function(x){ return parseFloat(x); }).filter(function(x){ return x > 0; });
+    var rec = { w: w, runs: runs };
+    var lad = segCanon_(r[h['ladder']]);
+    var pay = (h['payer_flag'] != null) ? String(r[h['payer_flag']] || '').trim().toUpperCase() : 'ALL';
+    var t = (h['day_type'] != null) ? String(r[h['day_type']] || '').trim().toLowerCase() : '';
+    var dts = (t === 'weekday' || t === 'weekend') ? [t, 'all'] : ['all'];
+    var pays = (pay && pay !== 'ALL') ? [pay, 'ALL'] : ['ALL'];
+    pays.forEach(function(p){ dts.forEach(function(d){ push(lad, p, d, rec); }); });
+    n++;
+  }
+  if (!n) return null;
+  if (dropped) nsNote_('runs-cut', NS_RUNS_SHEET + ': ' + dropped + ' rows on dates ' + NS_PERDAY_SHEET +
+                       ' flags (a round with more claims than active players) are left out.');
+  return out;
+}
+/** D111: the replay rows of the LADDER a segment plays (its config labels), or null. */
+function nsRunsLadder_(seg){
+  var D = nsData_().runs;
+  if (!D) return null;
+  var keys = segCfgKeys_(seg).map(segCanon_);
+  for (var i = 0; i < keys.length; i++) if (D[keys[i]]) return D[keys[i]];
+  return null;
+}
+/** D111: the replay sample of one cell and day type: { list, key, dayTyped } (the cell's payer, else both pooled;
+ *  the day type, else all days), or null. */
+function nsRunsFor_(seg, payer, dayType){
+  var L = nsRunsLadder_(seg);
+  if (!L) return null;
+  var py = String(payer == null ? '' : payer).trim().toUpperCase();
+  var byP = L[py] ? py : 'ALL';
+  if (!L[byP]) return null;
+  var dt = (dayType && L[byP][dayType]) ? dayType : 'all';
+  if (!L[byP][dt] || !L[byP][dt].length) return null;
+  var key = segCfgKeys_(seg).map(segCanon_).filter(function(k){ return nsData_().runs[k]; })[0] + '|' + byP + '|' + dt;
+  return { list: L[byP][dt], key: key, dayTyped: !!(dayType && dayType !== 'all' && dt === dayType) };
+}
+/** D111: the share of the sample's player-days clearing each round of `ladder` (the checkpoint replay). */
+function nsReplayP_(RN, ladder){
+  var reqs = (ladder || []).map(function(ms){ return num(ms.req); });
+  var key = RN.key + '|' + reqs.join(',');
+  if (_nsReplayCache[key]) return _nsReplayCache[key];
+  var n = reqs.length, cl = [], W = 0, i;
+  for (i = 0; i < n; i++) cl.push(0);
+  RN.list.forEach(function(s){
+    W += s.w;
+    var k = 0, base = 0;
+    for (var q = 0; q < s.runs.length && k < n; q++){
+      var reach = base + s.runs[q];
+      while (k < n && reqs[k] <= reach){ base = Math.max(base, reqs[k]); k++; }
+    }
+    for (var j = 0; j < k; j++) cl[j] += s.w;
+  });
+  var out = cl.map(function(x){ return (W > 0) ? x / W : 0; });
+  out.weight = W;
+  return (_nsReplayCache[key] = out);
+}
+/** D111: nsRoundP_ on the replay (see the D111 header). */
+function nsRoundPRuns_(seg, payer, ladder, pairBase, dayType, side, RN){
+  var M = nsMeasRates_(seg, payer, dayType, side === 'base' ? ladder : pairBase);
+  var rv = nsReplayP_(RN, ladder), rb = (side !== 'base' && pairBase) ? nsReplayP_(RN, pairBase) : null;
+  nsNote_('runs|' + RN.key.split('|')[0], 'rounds of the ' + RN.key.split('|')[0] + ' ladder priced by replaying ' +
+          NS_RUNS_SHEET + ' (a loss drops back to the last round cleared).');
+  var p = (ladder || []).map(function(ms, k){
+    var m = M ? M.rates[k] : null;
+    if (side === 'base') return (m != null) ? m : rv[k];
+    var bk = pairBase && pairBase[k];
+    if (m == null || !bk) return rv[k];
+    if (rv[k] === rb[k]) return m;
+    return (rb[k] > 1e-12) ? Math.min(1, m * rv[k] / rb[k]) : rv[k];
+  });
+  return { p: p, dayTyped: !!(RN.dayTyped || (M && M.dayTyped)), src: 'runs' };
+}
+/** @customfunction
+ *  D111: the Night Sky rounds of one NS sheet as the engine prices them on the day replay (data_ns_runs): one row per
+ *  round of every segment block, in sheet order. Read by the NS_v2 / NS_v2_weekday local sims (one-day events). */
+function ECOGAINS_NS_REPLAY(sheetName, dayType, nonce){
+  try {
+    var ds = Context.get().ds, nm = String(sheetName || NS_V2_SHEET).trim();
+    var dt = String(dayType || '').trim().toLowerCase();
+    if (dt !== 'weekday' && dt !== 'weekend' && dt !== 'all')
+      dt = (nm === NS_V2_WEEKDAY_SHEET || nm === NS_WEEKDAY_SHEET) ? 'weekday' : 'weekend';
+    if (!nsData_().runs) return [['No ' + NS_RUNS_SHEET + ' sheet in the workbook - the rounds are priced on the streak curve (PROMPT_ns_runs.md).']];
+    var isBase = (nm === 'NS' || nm === NS_WEEKDAY_SHEET);
+    var out = [['Segment', 'Round #', 'Cum req', 'Round % (new) ALL', 'Round % (new) NONPAYER', 'Round % (new) PAYER',
+                'Replay of the base ladder (ALL)', 'Replay of this ladder (ALL)', 'Old claims (measured)',
+                'Player-days replayed', 'How it is priced']];
+    var v = sheetVals_(nm);
+    v.forEach(function(row){
+      var lab = String((row || [])[0] == null ? '' : row[0]).trim();
+      if (!/^(\d+\s*-\s*\d+|\d+\s*\+|ALL)$/i.test(lab)) return;
+      var lad = nsLadderOn_(nm, lab);
+      if (!lad.length) return;
+      var pair = isBase ? null : ((nm === NS_V2_WEEKDAY_SHEET && nsBaseWeekdayLadder_(lab)) || nsLadderOn_('NS', lab));
+      var side = isBase ? 'base' : 'v2';
+      var col = function(py){
+        if (!nsRunsFor_(lab, py, dt)) return lad.map(function(){ return ''; });
+        return nsRoundP_(lab, py, ds, lad, pair, dt, side).p;
+      };
+      var pA = col('ALL'), pN = col('NONPAYER'), pP = col('PAYER');
+      var RN = nsRunsFor_(lab, 'ALL', dt);
+      var rv = RN ? nsReplayP_(RN, lad) : null, rb = (RN && (pair || isBase)) ? nsReplayP_(RN, pair || lad) : null;
+      var M = nsMeasRates_(lab, 'ALL', dt, pair || lad);
+      lad.forEach(function(ms, k){
+        var m = M ? M.rates[k] : null, bk = pair ? pair[k] : (isBase ? ms : null);
+        var how = !RN ? 'no replay rows for this ladder' : isBase ? (m != null ? 'measured claims' : 'replay')
+                : (!bk || m == null) ? 'new round: replay of this ladder'
+                : (rv[k] === rb[k]) ? 'unchanged up to this round: measured claims'
+                : 'measured x replay(this) / replay(base)';
+        out.push([lab, k + 1, ms.req, pA[k], pN[k], pP[k], (rb && bk) ? rb[k] : '', rv ? rv[k] : '',
+                  (m == null) ? '' : m, RN ? Math.round(num(rv.weight)) : '', how]);
+      });
+    });
+    return out;
+  } catch (e){ return [['ECOGAINS_NS_REPLAY error: ' + e.message]]; }
 }
 /** D107: data_ns_per_day_reach -> { canonical ladder: { k: {all, we, wd, req, pd} } }, or null. */
 function nsReadPerDay_(v){
@@ -4721,7 +4882,7 @@ function nsCurve_(seg, payer, ds, dayType){
  *  dayTyped } or null. A pull with several ladder versions reads the one whose requirements match the
  *  base ladder best; a round whose measured requirement differs from the sheet's is noted. */
 function nsMeasRates_(seg, payer, dayType, baseLadder){
-  var PD = nsStreakLadder_(seg) ? nsPerDayLadder_(seg) : null;   // the coherence rule (NS_STREAK_SHEET)
+  var PD = (nsStreakLadder_(seg) || nsRunsLadder_(seg)) ? nsPerDayLadder_(seg) : null;   // the coherence rule (NS_STREAK_SHEET; D111)
   if (PD){                                                   // D107: the ladder's own per-day claims
     var typedPD = false;
     var ratesPD = (baseLadder || []).map(function(ms, k){
@@ -4765,6 +4926,8 @@ function nsMeasRates_(seg, payer, dayType, baseLadder){
 /** P(clear round k) per Night Sky day for every round of `ladder` (see the D106 header): { p: [...], dayTyped }.
  *  side 'base' = the ladder that ran (measured claims), 'v2' = a redesign ladder replacing `pairBase`. */
 function nsRoundP_(seg, payer, ds, ladder, pairBase, dayType, side){
+  var RN = nsRunsFor_(seg, payer, dayType);                    // D111: replay the real days on the ladder
+  if (RN) return nsRoundPRuns_(seg, payer, ladder, pairBase, dayType, side, RN);
   var C = nsCurve_(seg, payer, ds, dayType);
   if (!C) return { p: (ladder || []).map(function(){ return 0; }), dayTyped: false };
   var M = nsMeasRates_(seg, payer, dayType, side === 'base' ? ladder : pairBase);
@@ -4792,7 +4955,7 @@ function nsDayRounds_(seg, payer, ds, day, baseSide){
 function nsDataFor_(seg, payer){
   var D = nsData_();
   return !!((D.rounds && nsCellRows_(D.rounds, seg, payer)) || (D.progress && nsCellRows_(D.progress, seg, payer)) ||
-            nsStreakLadder_(seg));
+            nsStreakLadder_(seg) || nsRunsLadder_(seg));
 }
 /** The ladder audit (user decision 2026-11-16: the engine reads Cum Streak Req as typed and says where it
  *  disagrees with Streak Req): every round, on every Night Sky sheet, whose Cum Streak Req is not above
@@ -7659,6 +7822,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_gains','data_seg_beh','data_event_accrual','data_event_kite_accrual','data_RM',
   'data_streaks','data_event_inst',
   'data_ns_rounds','data_ns_progress',   // D106: Night Sky round claims and the streak-progress curve
+  'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.
