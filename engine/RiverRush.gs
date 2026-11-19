@@ -30,7 +30,7 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D113b  2026-11-20';
+var RRX_BUILD = 'RiverRush.gs D113c  2026-11-20';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 var RR_LBL_DUR = 'EventDuration', RR_LBL_CYCLE = 'cycleRounds', RR_LBL_PART = 'Participation override (all segments)';
 var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places', RR_PICKS = 'data_rr_picks';
@@ -46,7 +46,7 @@ function rrSkip_(sheet, what){ var k = sheet + ': ' + what; _rrSkips[k] = (_rrSk
 function rrSkipNote_(){
   var o = [];
   for (var k in _rrSkips) o.push(k + ' x' + _rrSkips[k]);
-  return o.length ? 'rows skipped (index out of range): ' + o.join('; ') : '';
+  return o.length ? 'data repairs / rows skipped: ' + o.join('; ') : '';
 }
 /** A stack line for an error message (Apps Script names the file and line). */
 function rrErr_(name, e){
@@ -143,13 +143,48 @@ function rrRead_(name, need){
 function rrPay_(x){ var s = String(x == null ? '' : x).trim().toUpperCase(); return s || 'ALL'; }
 /** A day's cell of data_rr_runs -> [{r, open}] (null = the day was not played). '12+' = a run still open at the
  *  day's end; the first number of the next day the player plays continues it (0 if that day starts with a loss). */
+// D113c (2026-11-20): what the first pull (LiveOpsCal_NS_HH_segs (6)) showed.
+//  * a day not played reads 'n/a' (the prompt says blank): read as not played, like a blank.
+//  * Sheets turns a day cell such as '9,101' (runs of 9 and 101 wins) into the NUMBER 9101 when the pull is
+//    pushed, because the text looks like a thousands-formatted number. 91 runs of 2,000+ wins came out of that
+//    (up to 3,278,185,104 = runs 3, 278, 185, 104), and replaying one of them looped the ladder until the array
+//    broke ('Invalid array length'). A row whose runs do not add up to its own 'wins' has every numeric day
+//    cell of 1,000+ split back into its 3-digit groups; the split is kept only when the runs then add up.
+//  * any run still over RR_MAX_RUN (the prompt's cap) is cut to it, and both repairs are counted on Status.
+var RR_MAX_RUN = 2000;
 function rrTokens_(x){
   var s = String(x == null ? '' : x).trim();
-  if (!s) return null;
+  if (!s || /^n\/?a$/i.test(s)) return null;
   return s.split(/[,;\s]+/).filter(function(t){ return t !== ''; }).map(function(t){
     var r = parseFloat(t);
     return { r: isNaN(r) ? 0 : Math.max(0, r), open: /\+$/.test(t) };
   });
+}
+/** The runs of one data_rr_runs row, repaired in place where Sheets merged a day's runs into one number. */
+function rrSumRuns_(days){
+  var s = 0;
+  days.forEach(function(tk){ (tk || []).forEach(function(z){ s += z.r; }); });
+  return s;
+}
+function rrFixRow_(row, dc, days, wins){
+  if (Math.abs(rrSumRuns_(days) - wins) > 0.5){
+    var alt = days.slice(), changed = false;
+    dc.forEach(function(x){
+      var v = row[x.c];
+      if (typeof v !== 'number' || !(v >= 1000) || Math.floor(v) !== v) return;
+      var g = [], n = v;
+      while (n >= 1000){ g.unshift(n % 1000); n = Math.floor(n / 1000); }
+      g.unshift(n);
+      alt[x.d] = g.map(function(r){ return { r: r, open: false }; });
+      changed = true;
+    });
+    if (changed && Math.abs(rrSumRuns_(alt) - wins) <= 0.5){
+      dc.forEach(function(x){ days[x.d] = alt[x.d]; });
+      rrSkip_(RR_RUNS, 'a day cell read as one number by Sheets, split back into its runs');
+    }
+  }
+  days.forEach(function(tk){ (tk || []).forEach(function(z){
+    if (z.r > RR_MAX_RUN){ z.r = RR_MAX_RUN; rrSkip_(RR_RUNS, 'a run over ' + RR_MAX_RUN + ' wins cut to ' + RR_MAX_RUN); } }); });
 }
 /** data_rr_runs -> { cells: { seg: { payer: [{w, days: [d -> tokens]}] } }, days: the last day column } or null. */
 function rrRuns_(){
@@ -168,6 +203,7 @@ function rrRuns_(){
     if (!(w > 0)) continue;
     var days = [];
     dc.forEach(function(x){ days[x.d] = rrTokens_(row[x.c]); });
+    if (t.h['wins'] != null) rrFixRow_(row, dc, days, num(row[t.h['wins']]));
     var pay = rrPay_(row[t.h['payer_flag']]);
     ((out[seg] = out[seg] || {})[pay] = out[seg][pay] || []).push({ w: w, days: days });
     n++;

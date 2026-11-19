@@ -191,6 +191,16 @@ function GATES(){
   gate('R11 a 0-based slot column (m_item as logged) is read 1-based', E0.w.every((x, i) => close(x, w1[i], 1e-9)));
   put();
 
+  // ---- R12 (D113c) the first real pull: 'n/a' = not played; Sheets turns '9,101' into 9101 -> split back by 'wins'
+  const runs2 = runs.concat([['0-9', 'PAYER', 7, 1, 1, 200, 110, 9101, 'n/a', '', 'n/a', 'n/a', 'n/a', 'n/a'],
+                             ['0-9', 'PAYER', 7, 1, 1, 200, 3000, 3000, 'n/a', '', '', '', '', '']]);
+  data['data_rr_runs'] = { values: runs2, merges: [] }; reset();
+  const recs2 = rrRuns_().cells['0-9']['PAYER'], a1 = recs2[recs2.length - 2], a2 = recs2[recs2.length - 1];
+  gate('R12 a day cell Sheets read as 9101 (wins 110) is the runs 9 and 101', JSON.stringify(a1.days[1].map(z => z.r)) === '[9,101]' &&
+       a1.days[2] === null, JSON.stringify(a1.days[1]));
+  gate('R12 a run over 2000 that the wins confirm is cut to 2000 and named', a2.days[1][0].r === 2000 && /cut to 2000/.test(rrSkipNote_()));
+  put();
+
   // ---- R9 no pull
   ['data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks'].forEach(k => delete data[k]); reset();
   const o0 = ECOGAINS_RR('NONPAYER', 'p50', 0), r0 = o0.find(r => String(r[0]) === '0-9');
