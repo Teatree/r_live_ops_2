@@ -217,6 +217,73 @@ function GATES(){
     let bad = 0; cells.forEach((c, i) => { if (JSON.stringify(E0[i]) !== JSON.stringify(E1[i])) bad++; });
     gate('H8: on the old single-ladder layout the flag changes nothing (bit for bit) and ALL keeps its own row', bad === 0 && !mix, bad + ' cells differ');
   }
+  // ---- D112: the requirement authored per gate and per segment -------------------------------------------------
+  const ACCG = [0.70, 0.75, 0.80, 0.85, 0.90];          // a per-gate accuracy, different from the sheet's ACC
+  const withCol = (sheet, name, fill) => {              // add a column `name` (header row of every block + gate rows)
+    const v = data[sheet].values, at = 26 + (name === 'accuracy' ? 1 : 0);
+    let gi = 0, lab = null;
+    v.forEach(r => {
+      if (/^(\d+-\d+|\d+\+)$/.test(String(r[0]))){ lab = String(r[0]); gi = 0; }
+      if (String(r[0]) === 'Gate number') r[at] = name;
+      if (/^Gate \d+$/.test(String(r[0]))){ const x = fill(lab, gi, r); if (x !== undefined) r[at] = x; gi++; }
+    });
+  };
+  {
+    // H9: the user's header 'cum real token req' is read as the requirement, per segment (each block its own numbers)
+    data['HH'] = blockLayout(false); data['HH_v2'] = blockLayout(true);
+    const want = {};
+    SEGLABS.forEach((l, b) => { let c = 0; want[l] = TILES.map(t => (c += t) / ACC * (1 + 0.1 * b)); });
+    withCol('HH_v2', 'cum real token req', (l, i) => want[l][i]);
+    fresh();
+    let ok = true, det = [];
+    SEGLABS.forEach(l => { const L = collBlockLadder_('HH_v2', coll, segCanon_(l), 'HH');
+      ok = ok && L && L.src === 'cum' && L.reqs.every((q, i) => close(q, want[l][i], 1e-12)); if (L) det.push(l + ' ' + L.reqs[4].toFixed(1)); });
+    restore(SNAP0);
+    gate('H9: a "cum real token req" column is read as each block\'s requirement (its own numbers per segment)', ok, det.join(', '));
+  }
+  {
+    // H10: a per-gate 'accuracy' column (no cumulative column): req = SUM Tiles_g / accuracy_g; a blank gate reads ACC
+    data['HH'] = blockLayout(false); data['HH_v2'] = blockLayout(true);
+    withCol('HH_v2', 'accuracy', (l, i) => (l === '20-39' && i === 2) ? '' : ACCG[i]);
+    fresh();
+    const L = collBlockLadder_('HH_v2', coll, '40-99', 'HH'), L2 = collBlockLadder_('HH_v2', coll, '20-39', 'HH');
+    let c = 0; const want = TILES.map((t, i) => (c += t / ACCG[i]));
+    let c2 = 0; const want2 = TILES.map((t, i) => (c2 += t / (i === 2 ? ACC : ACCG[i])));
+    const ok = L && L.src === 'tiles/gate accuracy' && L.reqs.every((q, i) => close(q, want[i], 1e-12)) && L2 && L2.reqs.every((q, i) => close(q, want2[i], 1e-12));
+    // and the pricing follows: E_v2 at 40-99 on the survival at those requirements (by hand)
+    const E = Eof('40-99', 'NONPAYER'), S = Sof('40-99', 'NONPAYER');
+    let byHand = 0; want.forEach((q, i) => { byHand += S(q) * REW[i][0]; });
+    restore(SNAP0);
+    gate('H10: a per-gate accuracy column prices req = SUM Tiles / that gate\'s accuracy (a blank gate reads the sheet\'s accuracy)',
+      ok && E && close(num(E.eV2.HC), byHand, 1e-9), L ? L.reqs.map(x => x.toFixed(1)).join(' ') + ' | coins ' + (E ? num(E.eV2.HC).toFixed(3) + ' vs ' + byHand.toFixed(3) : '-') : 'no ladder');
+  }
+  {
+    // H11: a cumulative column wins over Tiles / accuracy, and one that is not their running sum is named
+    data['HH'] = blockLayout(false); data['HH_v2'] = blockLayout(true);
+    withCol('HH_v2', 'accuracy', (l, i) => ACCG[i]);
+    withCol('HH_v2', 'cum real token req', (l, i) => (l === '10-19') ? 999 + i : undefined);
+    // other blocks get the exact running sum, so only 10-19 is named
+    let lab = null, cum = 0, gi = 0;
+    data['HH_v2'].values.forEach(r => { if (/^(\d+-\d+|\d+\+)$/.test(String(r[0]))){ lab = String(r[0]); cum = 0; gi = 0; }
+      if (/^Gate \d+$/.test(String(r[0]))){ cum += num(r[24]) / ACCG[gi]; if (lab !== '10-19') r[26] = cum; gi++; } });
+    fresh();
+    const L = collBlockLadder_('HH_v2', coll, '10-19', 'HH');
+    SEGLABS.forEach(l => collBlockLadder_('HH_v2', coll, segCanon_(l), 'HH'));
+    const notes = collNotes_().filter(t => / is not cumulative /.test(t));
+    restore(SNAP0);
+    gate('H11: the typed cumulative column wins and one that is not cum Tiles / gate accuracy is named (only that block)',
+      L && L.src === 'cum' && L.reqs[0] === 999 && notes.length === 1 && /10-19/.test(notes[0]), notes.join(' | ').slice(0, 160));
+  }
+  {
+    // H12: collNotes_ names a requirement change on HH_v2 only, grouping the segments that change alike; none when equal
+    data['HH'] = blockLayout(false); data['HH_v2'] = blockLayout(true);
+    fresh(); const none = collNotes_().filter(t => / against /.test(t)).length;
+    data['HH_v2'] = blockLayout(true, { edit: (lab, g) => { if (lab !== '0-9') g.forEach(r => { r[24] = num(r[24]) * 0.5; }); } });
+    fresh(); const ch = collNotes_().filter(t => / against /.test(t));
+    restore(SNAP0);
+    gate('H12: the base-vs-redesign note lists the changed gates once per group of segments, nothing on identical sheets',
+      none === 0 && ch.length === 1 && /10-19, 20-39, 40-99, 100-249/.test(ch[0]) && !/0-9,/.test(ch[0]), ch.join(' | ').slice(0, 160));
+  }
   {
     // the dump as it is: what each segment's block prices (information)
     const c = fresh();

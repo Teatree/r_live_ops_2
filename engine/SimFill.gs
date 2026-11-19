@@ -72,7 +72,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD() like every other engine file.
-var SIMFILL_BUILD = 'SimFill.gs          D98b 2026-11-06';
+var SIMFILL_BUILD = 'SimFill.gs          D112 2026-11-19';
 
 /**
  * The sheets to scan. REFRESH_SHEETS (EcoGainsSim_v4.gs) is the list refreshSims_ already
@@ -916,6 +916,9 @@ function fillAllSims(){
   // D106: the Night Sky ladder audit (Cum Streak Req as typed vs Streak Req) and rounds priced past the data
   if (typeof nsNotes_ === 'function'){ var nsn = nsNotes_();
     if (nsn.length) lines.push('', 'NIGHT SKY - read these before trusting the Night Sky rows:', '   ' + nsn.join('\n   ')); }
+  // D112: the per-segment collection ladders (Hatchling): gates whose requirement / rewards differ between the sheets
+  if (typeof collNotes_ === 'function'){ var cln = collNotes_();
+    if (cln.length) lines.push('', 'HATCHLING HIDEAWAY - what the redesign sheet changes against the base sheet:', '   ' + cln.join('\n   ')); }
   lines.push('', 'These blocks no longer follow a config edit - re-run this after every edit.');
   simFillPopup_('Fill all sims', lines.join('\n'));
   return done.length;

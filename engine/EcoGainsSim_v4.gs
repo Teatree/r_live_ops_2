@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D111  2026-11-19';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D112  2026-11-19';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -3056,7 +3056,7 @@ function resetModuleCaches_(){
   _micDataCache = undefined;                             // D105: data_mic
   _nsDataCache = undefined; _nsCurveCache = {}; _nsNoteSet = {}; _nsNotes = [];   // D106: Night Sky round data
   _nsReplayCache = {};                                   // D111: Night Sky ladder replays
-  _collBlockCache = {};                                  // D108: per-segment collection blocks
+  _collBlockCache = {}; _collNoteSet = {}; _collNotes = [];   // D108 / D112: per-segment collection blocks + notes
   if (typeof _settleCache !== 'undefined') _settleCache = null;       // EcoGainsSim_Daily.gs
   if (typeof _econPick !== 'undefined') _econPick = null;            // D94 (EcoGainsSim_Daily.gs)
   if (typeof _colDailyCache !== 'undefined') _colDailyCache = null;   // CardOpenings.gs
@@ -3757,8 +3757,57 @@ function collReqsV2_(coll, reqs){
 // (segMixCat_). Base HH and HH_v2 are read the same way - identical blocks give DIFF 0. A sheet with no segment
 // blocks is read the old way (the fixed rows of COLL_R_SPECS), so older workbooks are bit-identical.
 // COLL_SEG_BLOCKS = false ignores the blocks (the sheets must then hold the old single ladder).
+// D112 (2026-11-19, user change): the requirement can be authored per gate AND per segment. Read in this order:
+//   1. the block's cumulative token column: a header starting 'Cum tokens' (the D108 name), else any header of the
+//      form 'cum ... token(s) ...' (COLL_CUM_RE - the user's 'cum real token req'); numbers only
+//   2. cumulative Tiles / the gate's OWN accuracy (a header 'accuracy' in the block's header row, one cell per gate);
+//      a gate with no accuracy of its own reads the sheet's single accuracy cell
+//   3. cumulative Tiles / the sheet's single accuracy cell (D108)
+// Where (1) is read and the block also carries Tiles and per-gate accuracy, a cumulative column that is not their
+// running sum is named (collNote_) - the engine reads the cumulative column as typed. The base sheet is read the
+// same way and never borrows the redesign sheet's requirements: a correction of how many tiles / tokens a gate
+// really takes describes the game, so it has to be typed on BOTH sheets - collNotes_ names every gate whose
+// requirement differs between HH and HH_v2 on change_summary row 4 and in Fill all sims' pop-up.
 var COLL_SEG_BLOCKS = true;
-var _collBlockCache = {};
+var COLL_CUM_RE = /^cum\b.*\btokens?\b/;
+var _collBlockCache = {}, _collNoteSet = {}, _collNotes = [];
+/** A collection note, kept once per key per execution (D112; it was nsNote_ under the Night Sky heading). */
+function collNote_(key, text){
+  if (_collNoteSet[key]) return;
+  _collNoteSet[key] = 1; _collNotes.push(text);
+  try { Logger.log('Collections: ' + text); } catch (e){}
+}
+/** D112: every requirement / reward difference between the base and the redesign block of each segment, one line
+ *  per group of segments that differ the same way, then the reader's own notes. */
+function collNotes_(){
+  var out = [], ds;
+  try { ds = Context.get().ds; } catch (e){ return _collNotes.slice(); }
+  Object.keys(COLL_R_SPECS).forEach(function(cat){
+    var spec = COLL_R_SPECS[cat];
+    if (!spec.blocks || !collHasBlocks_(spec.base) || !collHasBlocks_(spec.v2)) return;
+    var byText = {}, order = [];
+    segMembers_(ds).forEach(function(seg){
+      var b = collBlockLadder_(spec.base, spec, seg, spec.v2), v = collBlockLadder_(spec.v2, spec, seg, spec.base);
+      if (!b || !v) return;
+      var ch = [], n = Math.max(b.reqs.length, v.reqs.length);
+      for (var k = 0; k < n; k++){
+        var lb = (v.labels[k] || b.labels[k] || ('gate ' + (k + 1)));
+        if (b.reqs[k] == null){ ch.push(lb + ' new (req ' + v.reqs[k].toFixed(1) + ')'); continue; }
+        if (v.reqs[k] == null){ ch.push(lb + ' removed'); continue; }
+        var d = [];
+        if (Math.abs(b.reqs[k] - v.reqs[k]) > 1e-6 * Math.max(1, b.reqs[k])) d.push('req ' + b.reqs[k].toFixed(1) + ' -> ' + v.reqs[k].toFixed(1));
+        if (JSON.stringify(b.rews[k]) !== JSON.stringify(v.rews[k])) d.push('rewards changed');
+        if (d.length) ch.push(lb + ' ' + d.join(', '));
+      }
+      if (!ch.length) return;
+      var txt = ch.join('; ') + ' [requirements: ' + spec.base + ' ' + b.src + ', ' + spec.v2 + ' ' + v.src + ']';
+      if (!byText[txt]){ byText[txt] = []; order.push(txt); }
+      byText[txt].push(segLabel_(seg, ds));
+    });
+    order.forEach(function(txt){ out.push(spec.v2 + ' against ' + spec.base + ', ' + byText[txt].join(', ') + ': ' + txt); });
+  });
+  return out.concat(_collNotes.slice());
+}
 function collIsGate_(x){ return /^\s*(gate\s*)?\d+\s*$/i.test(String(x == null ? '' : x)); }
 function collIsSegLabel_(x){ return /^\s*(\d+\s*-\s*\d+|\d+\s*\+|ALL)\s*$/i.test(String(x == null ? '' : x)); }
 /** true when `sheetName` carries at least one segment block (a segment label with a gate row within 3 rows). */
@@ -3801,12 +3850,21 @@ function collBlockLadder_(sheetName, spec, seg, other){
       if (hr < 0){ own = false; for (var q3 = 0; q3 < v.length; q3++) if (isHdr(v[q3])){ hr = q3; break; } }
       if (hr >= 0){
         var cols = rewCols_(v, hr, spec.c0, spec.c1), hrow = v[hr] || [];
-        var cumC = -1, tilesC = -1;
+        var cumC = -1, cumAltC = -1, tilesC = -1, accC = -1, accName = String(spec.accLabel || 'accuracy').toLowerCase();
         for (var c = 0; c < hrow.length; c++){
           var t = String(hrow[c] == null ? '' : hrow[c]).trim().toLowerCase();
           if (cumC < 0 && spec.reqLabel && t.indexOf(String(spec.reqLabel).toLowerCase()) === 0) cumC = c;
+          if (cumAltC < 0 && spec.tilesLabel && COLL_CUM_RE.test(t)) cumAltC = c;          // D112: 'cum real token req'
           if (tilesC < 0 && spec.tilesLabel && t === String(spec.tilesLabel).toLowerCase()) tilesC = c;
+          if (accC < 0 && spec.tilesLabel && t === accName) accC = c;                        // D112: accuracy per gate
         }
+        if (cumC < 0) cumC = cumAltC;
+        var cumName = (cumC >= 0) ? String(hrow[cumC]).trim() : spec.reqLabel;
+        var gateRows = [];
+        for (var r0 = g0; r0 < v.length && collIsGate_((v[r0] || [])[0]); r0++) gateRows.push(r0);
+        // D112: the gates' own accuracy, where the block carries one (null per gate otherwise)
+        var accG = gateRows.map(function(r){ var x = (accC >= 0) ? nsNumOrNull_((v[r] || [])[accC]) : null; return (x != null && x > 0) ? x : null; });
+        var anyAccG = accG.some(function(x){ return x != null; });
         var reqs = [], rews = [], labels = [], cum = 0, acc = null;
         // a 'Cum tokens' column that holds no positive number (a formula that errored, cleared cells) is not read:
         // the Tiles take over rather than the block pricing as 'no requirements' (and the source being carried)
@@ -3814,29 +3872,44 @@ function collBlockLadder_(sheetName, spec, seg, other){
           var anyCum = false;
           for (var r1 = g0; r1 < v.length && collIsGate_((v[r1] || [])[0]) && !anyCum; r1++) if (num((v[r1] || [])[cumC]) > 0) anyCum = true;
           if (!anyCum && tilesC >= 0){
-            nsNote_('cum|' + sheetName + '|' + segCanon_(seg), sheetName + ' ' + segLabel_(seg) + ': the "' + spec.reqLabel +
-                    '" column holds no number - requirements read from Tiles / accuracy.');
+            collNote_('cum|' + sheetName + '|' + segCanon_(seg), sheetName + ' ' + segLabel_(seg) + ': the "' + cumName +
+                      '" column holds no number - requirements read from Tiles / accuracy.');
             cumC = -1;
           }
         }
-        if (cumC < 0 && tilesC >= 0){
+        // the sheet's single accuracy cell: for (3), and for the gates (2) leaves without one of their own
+        if (cumC < 0 && tilesC >= 0 && accG.some(function(x){ return x == null; })){
           acc = collLabelValue_(sheetName, spec.accLabel || 'accuracy');
           if (acc == null && other) acc = collLabelValue_(other, spec.accLabel || 'accuracy');
           if (!(acc > 0)){
             acc = 1;
-            nsNote_('acc|' + sheetName, sheetName + ': no \'' + (spec.accLabel || 'accuracy') + '\' cell - Tiles read as tokens (accuracy 1).');
+            collNote_('acc|' + sheetName, sheetName + ': no \'' + (spec.accLabel || 'accuracy') + '\' cell - Tiles read as tokens (accuracy 1).');
           }
         }
-        for (var r2 = g0; r2 < v.length && collIsGate_((v[r2] || [])[0]); r2++){
+        var chk = [], cumChk = 0;
+        gateRows.forEach(function(r2, i){
           var row2 = v[r2] || [];
-          if (cumC >= 0) reqs.push(num(row2[cumC]));
-          else if (tilesC >= 0){ cum += num(row2[tilesC]); reqs.push(cum / acc); }
+          if (cumC >= 0){
+            reqs.push(num(row2[cumC]));
+            if (tilesC >= 0 && anyAccG && accG[i] != null){ cumChk += num(row2[tilesC]) / accG[i]; chk.push(cumChk); }
+            else chk.push(null);
+          }
+          else if (tilesC >= 0){ cum += num(row2[tilesC]) / ((accG[i] != null) ? accG[i] : acc); reqs.push(cum); }
           else reqs.push(0);
           rews.push(rewRow_(v, r2, cols));
           labels.push(String(row2[0]).trim());
+        });
+        // D112: a typed cumulative column that is not the running sum of Tiles / the gates' own accuracy is named
+        if (cumC >= 0){
+          var off = [];
+          chk.forEach(function(x, i){ if (x != null && Math.abs(x - reqs[i]) > 0.01 * Math.max(1, x)) off.push(labels[i] + ' ' + reqs[i].toFixed(1) + ' vs ' + x.toFixed(1)); });
+          if (off.length)
+            collNote_('chk|' + sheetName + '|' + segCanon_(seg), sheetName + ' ' + segLabel_(seg) + ': "' + cumName + '" is not cumulative ' +
+                      spec.tilesLabel + ' / the gates\' accuracy (' + off.join('; ') + ') - the engine reads "' + cumName + '".');
         }
         if (reqs.some(function(x){ return x > 0; }))
-          out = { reqs: reqs, rews: rews, labels: labels, hdrRow: hr, own: own, src: cumC >= 0 ? 'cum' : 'tiles' };
+          out = { reqs: reqs, rews: rews, labels: labels, hdrRow: hr, own: own,
+                  src: (cumC >= 0) ? 'cum' : (anyAccG ? 'tiles/gate accuracy' : 'tiles') };
       }
     }
   }

@@ -60,7 +60,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD().
-var CHANGESUM_BUILD = 'ChangeSummary.gs  D94  2026-11-05';
+var CHANGESUM_BUILD = 'ChangeSummary.gs  D112 2026-11-19';
 
 var CS_SHEET = 'change_summary';
 var CS_SEGMENTS = ['0-9', '10-19', '20-39', '40-99', '100+'];   // the fallback: a pull with no data_seg_beh rows
@@ -427,6 +427,11 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp){
   if (typeof nsNotes_ === 'function'){
     var nsn = nsNotes_();
     if (nsn.length) red.push('NIGHT SKY (D106): ' + nsn.join(' / '));
+  }
+  // D112: per-segment collection ladders (Hatchling) - every gate the redesign changes against the base sheet
+  if (typeof collNotes_ === 'function'){
+    var cln = collNotes_();
+    if (cln.length) red.push('HATCHLING HIDEAWAY (D112): ' + cln.join(' / '));
   }
   red.push('The sheet holds values: an edit to any input sheet after this run turns row 2 red (STALE) until the next fill.');
   r4[0] = red.join('   |   ');

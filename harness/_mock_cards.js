@@ -74,7 +74,10 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
                        // LIVE_OPS_V3 - NS_test (2026-11-16): NS_v2 (weekend) grows to 7 rounds at 40-99 and 10 at 100+
                        v3x: '_mockdata_v3x.json', v3y: '_mockdata_v3y.json', v3z: '_mockdata_v3z.json', v3z2: '_mockdata_v3z2.json',
                        // LiveOpsCal_NS_HH_segs (2026-11-19 11:25 export, change_summary filled by D109)
-                       v3z3: '_mockdata_v3z3.json' };
+                       v3z3: '_mockdata_v3z3.json',
+                       // LiveOpsCal_NS_HH_segs (2) (2026-11-19 16:02 re-export): HH_v2 Tiles corrected (11/16/26/31/36), its
+                       // 'cum real token req' column (Z), an empty per-gate 'accuracy' column (AB); base HH unchanged (16..64)
+                       v3z4: '_mockdata_v3z4.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';
