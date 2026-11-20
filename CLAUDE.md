@@ -117,10 +117,11 @@ python builders/_build_ns_localsim.py            # -> display/NS_v2_LocalSim_v1.
                                                   #    sheet's day type (AM3), defect dates left out (AM4); new = MIN(1, c(X/D) x S(X/D)), S = data_ns_streak_dist
                                                   #    (PROMPT_ns_streak_curve.md) when present else data_ns_progress, c = claims / S at the OLD requirements,
                                                   #    interpolated by requirement). Prints the expected values (same rule in Python) to check the import against
-python builders/_build_hh_localsim.py            # -> display/HH_v2_LocalSim_v1.xlsx (D108): HH_v2 with one block per segment (as the user lays it
-                                                  #    out), a 'Cum tokens req' column (Z) per block, a local sim (AI1:AS12: gates / rewards per day at a
-                                                  #    balance percentile, each segment on its own block) and a gate-completion table (AI15: % reaching old
-                                                  #    = S(HH block req), new = S(HH_v2 block req x A(L_old)/A(L_new))); prints the check values
+python builders/_build_hh_v2_fixed.py [--workbook <file>]  # -> display/HH_v2_Fixed_v1.xlsx (2026-11-20): the user's OWN HH_v2 copied cell for cell,
+                                                  #    only the wrong formulas rewritten: the local sim (AK6:AT12) reads the AK2 percentile's balance
+                                                  #    (it read the average for every choice) at the p50 accrual pace / HH!B3, and each segment's
+                                                  #    rewards from its OWN block (all read 0-9's); 'tokens earned' AF:AI header-matched (was fixed rows
+                                                  #    72:83, no event filter). Supersedes _build_hh_localsim.py (archived: extra completion table)
 node harness/_mock_hh_blocks.js [--data v3z|v3y|v3z4]  # D108 gates (9) + D112 (H9-H12: 'cum real token req', per-gate accuracy, the base-vs-v2 note): block reader == single ladder when every block is it, per-block reward / req edits
                                                   #    by hand, Cum tokens column, header-less blocks, 250+ / ALL, card-sim rungs + PBP, flag off = old reader
 node harness/_probe_hh_blocks.js [--data v3z] [--engine-dir <dir>]   # D108: each cell's Hatchling ladder on both sides, E and the row
