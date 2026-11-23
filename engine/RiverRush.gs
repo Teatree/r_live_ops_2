@@ -30,7 +30,7 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D113c  2026-11-20';
+var RRX_BUILD = 'RiverRush.gs D114  2026-11-23';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 var RR_LBL_DUR = 'EventDuration', RR_LBL_CYCLE = 'cycleRounds', RR_LBL_PART = 'Participation override (all segments)';
 var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places', RR_PICKS = 'data_rr_picks';
@@ -205,7 +205,8 @@ function rrRuns_(){
     dc.forEach(function(x){ days[x.d] = rrTokens_(row[x.c]); });
     if (t.h['wins'] != null) rrFixRow_(row, dc, days, num(row[t.h['wins']]));
     var pay = rrPay_(row[t.h['payer_flag']]);
-    ((out[seg] = out[seg] || {})[pay] = out[seg][pay] || []).push({ w: w, days: days });
+    var jd = (t.h['join_day'] != null) ? nsNumOrNull_(row[t.h['join_day']]) : null;     // D114: who had joined by day L
+    ((out[seg] = out[seg] || {})[pay] = out[seg][pay] || []).push({ w: w, days: days, join: jd });
     n++;
   }
   return (_rrCache.runs = n ? { cells: out, days: dc[dc.length - 1].d } : null);
@@ -302,20 +303,23 @@ function rrPicks_(){
 }
 
 // ---- the model -------------------------------------------------------------------------------------
-/** The rounds one participant clears on `lad` over instance days 1..D: round positions (0-based) in order. */
-function rrReplay_(rec, lad, D, cycle){
-  var R = lad.rounds, n = R.length, out = [];
+/** The rounds one participant clears on `lad` over instance days 1..D: round positions (0-based) in order, with
+ *  out.dayOf[j] = the instance day of the j-th clear. D114 (user decision 2026-11-23): `last` = the last day the pull
+ *  carries; a day past it replays the participant's day-`last` runs again (an instance longer than the measured one). */
+function rrReplay_(rec, lad, D, cycle, last){
+  var R = lad.rounds, n = R.length, out = [], dayOf = [];
+  out.dayOf = dayOf;
   if (!n) return out;
   var i = 0, p = 0, done = false;
   for (var d = 1; d <= D && !done; d++){
-    var toks = rec.days[d];
+    var toks = rec.days[(last && d > last) ? last : d];
     if (!toks) continue;
     for (var t = 0; t < toks.length && !done; t++){
       var w = toks[t].r;
       while (w > 0 && !done){
         var need = R[i].req - p;
         if (w >= need){
-          w -= need; out.push(i); p = 0; i++;
+          w -= need; out.push(i); dayOf.push(d); p = 0; i++;
           if (i >= n){ if (cycle) i = (lad.lb >= 0) ? lad.lb : 0; else done = true; }
         } else { p += w; w = 0; }
       }
@@ -349,6 +353,13 @@ function rrRoundE_(seg, payer, lad, i){
   var how = (meas && !greedy) ? 'measured picks' : meas ? 'measured picks + most valuable left' : 'most valuable left (item_vals)';
   return (_rrCache[key] = { e: e, w: w, place: P.p, how: how, src: P.src, value: value });
 }
+/** D114: had this participant joined by instance day L? Its join_day when the pull carries one, else its first
+ *  played day (a participant who joined and never played a level has join_day and no played day). */
+function rrJoinedBy_(rec, L){
+  if (rec.join != null) return rec.join <= L;
+  for (var d = 1; d <= L; d++) if (rec.days[d]) return true;
+  return false;
+}
 function rrQuant_(pairs, q){
   var a = pairs.slice().sort(function(x, y){ return x[0] - y[0]; }), W = 0, c = 0;
   a.forEach(function(x){ W += x[1]; });
@@ -375,11 +386,12 @@ function rrCell_(seg, payer, D, cycle, pct, ds){
   });
   var out = { groups: groups, miss: miss, W: 0 };
   if (!RN){ out.status = 'waiting for ' + RR_RUNS + ' (PROMPT_rr_data.md)'; return out; }
-  var A = rrAsRan_(), clr = [], asr = [], val = [], loops = 0, e = {}, noPlace = 0, W = 0;
+  var A = rrAsRan_(), clr = [], asr = [], val = [], loops = 0, e = {}, noPlace = 0, W = 0, last = RN.days;
   groups.forEach(function(g){
     var n = g.lad.rounds.length, E = g.lad.rounds.map(function(R, i){ return rrRoundE_(g.seg, py, g.lad, i); });
     g.rows.forEach(function(rec){
-      var seq = rrReplay_(rec, g.lad, D, cycle), v = 0;
+      if (!rrJoinedBy_(rec, Math.min(D, last))) return;          // D114: the participants of a D-day instance
+      var seq = rrReplay_(rec, g.lad, D, cycle, last), v = 0;
       seq.forEach(function(i){
         if (!E[i]){ noPlace++; return; }
         v += E[i].value;
@@ -387,7 +399,7 @@ function rrCell_(seg, payer, D, cycle, pct, ds){
       });
       clr.push([seq.length, rec.w]); val.push([v, rec.w]);
       loops += rec.w * Math.max(0, seq.length - n);
-      if (A) asr.push([rrReplay_(rec, A, D, cycle).length, rec.w]);
+      if (A) asr.push([rrReplay_(rec, A, D, cycle, last).length, rec.w]);
       W += rec.w;
     });
   });
@@ -416,11 +428,8 @@ function rrPart_(seg, payer, D, ds){
   return (w > 0) ? s / w : null;
 }
 function rrSum_(e, list){ return list.reduce(function(a, r){ return a + num((e || {})[r]); }, 0); }
-function rrDays4_(){
-  var RN = rrRuns_(), cfg = rrCfg_(), D = cfg.dur;
-  if (RN) D = Math.min(D, RN.days);
-  return D;
-}
+// D114: the local sim plays EventDuration days; past the pull's last day it repeats that day's play (rrReplay_)
+function rrDays4_(){ return rrCfg_().dur; }
 
 /** @customfunction
  *  River Rush's local sim (Ri): one row per segment for `payer` - the ladder, the share who join, the rounds cleared
@@ -444,7 +453,7 @@ function ECOGAINS_RR(payer, percentile, nonce){
       var blank = function(x){ return (x == null) ? '' : x; };
       var has = c.W > 0;
       var st = [c.status].concat(c.miss).filter(function(x){ return x; }).join('; ');
-      if (RN && D < cfg.dur) st = (st ? st + '; ' : '') + 'the data carries ' + D + ' days';
+      if (RN && D > RN.days) st = (st ? st + '; ' : '') + 'days ' + (RN.days + 1) + '-' + D + ' repeat day ' + RN.days + ' play (the data carries ' + RN.days + ' days)';
       var sk = rrSkipNote_(); if (sk) st = (st ? st + '; ' : '') + sk;
       out.push([segLabel_(sg, ds), isAll ? 'each segment\'s own' : (lad ? lad.label : 'none'),
                 lad ? lad.rounds.length : '', lad ? lv.first : '', lad ? lv.loop : '',
@@ -472,7 +481,8 @@ function ECOGAINS_RR_ROUNDS(payer, segment, nonce){
     var rows = (RN && RN.cells[sg]) ? (RN.cells[sg][py] || []) : [], W = 0, once = [], times = [], i;
     for (i = 0; i < n; i++){ once.push(0); times.push(0); }
     rows.forEach(function(rec){
-      var seq = rrReplay_(rec, lad, D, cfg.cycle), seen = {};
+      if (!rrJoinedBy_(rec, Math.min(D, RN.days))) return;       // D114
+      var seq = rrReplay_(rec, lad, D, cfg.cycle, RN.days), seen = {};
       seq.forEach(function(x){ times[x] += rec.w; if (!seen[x]){ seen[x] = 1; once[x] += rec.w; } });
       W += rec.w;
     });
@@ -491,4 +501,273 @@ function ECOGAINS_RR_ROUNDS(payer, segment, nonce){
     var w = out.reduce(function(a, r){ return Math.max(a, r.length); }, 0);
     return out.map(function(r){ var x = r.slice(); while (x.length < w) x.push(''); return x; });
   } catch (e){ return rrErr_('ECOGAINS_RR_ROUNDS', e); }
+}
+
+// ================================================================================================
+// D114 (2026-11-23, user decisions): RIVER RUSH ON THE CALENDAR - a NEW source, priced bottom-up
+// ------------------------------------------------------------------------------------------------
+// cal_new carries River Rush (LiveOpsCal_NS_HH_segs (9): two 1-day instances on row 14); cal_curr runs none.
+// Per cal_new instance of L days, per player of the cell:
+//     part(L) x reach(instance) x e(L)
+//   e(L)    = the mean payout per participant of an L-day instance: the measured participants who had JOINED by
+//             day L (join_day, data_rr_runs), their real win runs of days 1..L replayed on the segment's ladder
+//             (rrReplay_), every clear paid SUM_p P(place p) x the bundle place p takes (rrRoundE_). A 1-day
+//             instance is day 1 of a measured one, a 3-day one days 1..3 (user: as measured on day L). Past the
+//             pull's last day (7) each extra day REPEATS the participant's last-day runs (user decision).
+//   part(L) = data_rr_days participation_cum at day min(L, 7) (participants / players active so far) - or the
+//             Ri 'Participation override' cell. reach = 1 - PROD(1 - p_day) over the instance's days.
+// Envelopes / ToF tickets go through packLane_ (the album cutoff applies to envelopes, not tickets). TODAY is
+// the same walk over cal_curr (0 while it runs none), and the trace River Rush rows data_gains carries for
+// a calendar that runs no River Rush are not read (DataStore ignore, newSrcIgnore_ in EcoGainsSim_v4.gs):
+// 10-30 recipients per cell of an event that is not on the calendar. Once cal_curr runs it and the export
+// carries it, the export is the level and the walk the change (anchorOne_, the D82 rule).
+// The card sim draws per instance HOW MANY rounds the player clears (the exact shares of the replay) and pays
+// the expected envelopes of that many clears (rrRungs_; user decision), so its mean equals the gains model.
+// A cut-off instance (straddling the window's edge) is priced on its days inside the window (flagged).
+// RR_LANE_ON = false (EcoGainsSim_v4.gs) restores D113c: the old collection path and the export trace.
+var RR_CAT = 'River Rush', RR_LANE = 'River Rush';
+/** The data_rr_runs rows of a cell: its own, else its parent's (250+ -> 100-249). */
+function rrCellRows_(seg, payer){
+  var RN = rrRuns_();
+  if (!RN) return null;
+  var c = segCanon_(seg), py = rrPay_(payer), hops = 0;
+  while (c && hops++ < 4){
+    var rows = RN.cells[c] && RN.cells[c][py];
+    if (rows && rows.length) return { seg: c, rows: rows };
+    c = SEG_PARENT[c];
+  }
+  return null;
+}
+/** Participation through day L of an instance: the override, else the cell's data_rr_days row, else its parent's. */
+function rrPartL_(seg, payer, L){
+  var c = segCanon_(seg), hops = 0, x = null;
+  while (c && hops++ < 4){
+    x = rrPart_(c, payer, L);
+    if (x != null) return x;
+    c = SEG_PARENT[c];
+  }
+  return null;
+}
+/** An instance's length for pricing: its days inside the window. */
+function rrInstLen_(x){ return Math.max(1, ((x && x.days) || []).length || num(x && x.dur) || 1); }
+/** Everything one cell's L-day instance pays, per participant, or null (no ladder / no runs):
+ *  { L, part, W, e: {res: mean}, value, dist: [{n, p}], cum(n): {res} for the first n clears, dayW: [share by day],
+ *    ext: L past the data, src: the cell the runs came from }. */
+function rrLenOut_(seg, payer, L){
+  L = Math.max(1, Math.round(num(L)));
+  var key = 'L|' + segCanon_(seg) + '|' + rrPay_(payer) + '|' + L;
+  if (_rrCache[key] !== undefined) return _rrCache[key];
+  var RN = rrRuns_(), lad = rrLadder_(seg), cr = rrCellRows_(seg, payer);
+  if (!RN || !lad || !cr || !lad.rounds.length) return (_rrCache[key] = null);
+  var cfg = rrCfg_(), last = RN.days, Lj = Math.min(L, last), py = rrPay_(payer), nR = lad.rounds.length;
+  var E = lad.rounds.map(function(R, i){ return rrRoundE_(seg, py, lad, i); });
+  var W = 0, e = {}, dist = {}, dayV = [], val = 0, maxN = 0, d;
+  for (d = 0; d < L; d++) dayV.push(0);
+  cr.rows.forEach(function(rec){
+    if (!rrJoinedBy_(rec, Lj)) return;
+    var seq = rrReplay_(rec, lad, L, cfg.cycle, last);
+    W += rec.w;
+    dist[seq.length] = (dist[seq.length] || 0) + rec.w;
+    if (seq.length > maxN) maxN = seq.length;
+    seq.forEach(function(i, j){
+      if (!E[i]) return;
+      for (var r in E[i].e) e[r] = num(e[r]) + rec.w * num(E[i].e[r]);
+      val += rec.w * E[i].value;
+      dayV[seq.dayOf[j] - 1] += rec.w * E[i].value;
+    });
+  });
+  if (!(W > 0)) return (_rrCache[key] = null);
+  for (var r0 in e) e[r0] /= W;
+  // the n-th clear of any participant is the same round (the ladder is climbed in order)
+  var pos = [], i = 0;
+  for (var n = 0; n < maxN; n++){
+    pos.push(i); i++;
+    if (i >= nR){ if (cfg.cycle) i = (lad.lb >= 0) ? lad.lb : 0; else break; }
+  }
+  var cumT = [{}];
+  for (var k = 0; k < pos.length; k++){
+    var prev = cumT[k], nx = {};
+    for (var q in prev) nx[q] = prev[q];
+    if (E[pos[k]]) for (var q2 in E[pos[k]].e) nx[q2] = num(nx[q2]) + num(E[pos[k]].e[q2]);
+    cumT.push(nx);
+  }
+  var dl = Object.keys(dist).map(function(x){ return +x; }).sort(function(a, b){ return a - b; })
+    .map(function(x){ return { n: x, p: dist[x] / W }; });
+  var dsum = dayV.reduce(function(a, b){ return a + b; }, 0);
+  var out = { L: L, part: rrPartL_(seg, payer, L), W: W, e: e, value: val / W, dist: dl,
+              cum: function(nn){ return cumT[Math.min(nn, cumT.length - 1)] || {}; },
+              dayW: (dsum > 0) ? dayV.map(function(x){ return x / dsum; }) : null,
+              ext: L > last, last: last, src: cr.seg, ladder: lad.label };
+  return (_rrCache[key] = out);
+}
+/** e(L) x part(L): per player who is online during the instance, or null. */
+function rrInstE_(seg, payer, x){
+  var o = rrLenOut_(seg, payer, rrInstLen_(x));
+  if (!o || !(o.part > 0)) return null;
+  var m = {};
+  for (var r in o.e) m[r] = o.part * num(o.e[r]);
+  return m;
+}
+/** The bottom-up payout of River Rush over ctx.calNew (cal_curr on the anchor side), per player of the cell. */
+function rrWalk_(seg, payer, ctx){
+  var out = zeroRow_();
+  if (!ctx || !ctx.calNewOk) return out;
+  var all = ctx.calNew[RR_LANE] || [];
+  if (!all.length) return out;
+  var b = ctx.ds.beh(seg, payer) || {}, pWd = num(b.weekday_active_rate), pWe = num(b.weekend_active_rate);
+  if (!(pWd > 0) && !(pWe > 0)) return out;               // no activity telemetry (A. 0): nothing to price
+  all.forEach(function(x){
+    var ex = rrInstE_(seg, payer, x);
+    if (!ex) return;
+    var q = laneReach_(RR_LANE, x, pWd, pWe, seg, payer);
+    RESOURCES.forEach(function(r){ if (BOTTOMUP_RES.indexOf(r) < 0) out[r] += q * num(ex[r]); });
+  });
+  return overlayPacks_(out, packLane_(RR_LANE, seg, payer, ctx, function(x){ return rrInstE_(seg, payer, x) || {}; }, null, RR_CAT));
+}
+/** TODAY: the same walk over cal_curr, memoised per cell. */
+function rrAnchor_(seg, payer){
+  var key = 'A|' + segCanon_(seg) + '|' + rrPay_(payer);
+  if (_rrCache[key] !== undefined) return _rrCache[key];
+  var ctx;
+  try { ctx = Context.get(); } catch (e){ return null; }
+  if (!ctx || !ctx.calCurOk) return (_rrCache[key] = null);
+  var bctx = baseCtx_(ctx), row = null, was = _baseSide;
+  _baseSide = true;
+  try { row = rrWalk_(seg, payer, bctx); } finally { _baseSide = was; }
+  return (_rrCache[key] = row);
+}
+/** The simulated River Rush row (simRiverRush calls it): the walk, or export x walk_new / walk_cur when the export
+ *  carries the event (cal_curr runs it). */
+function rrSim_(seg, payer, ctx){
+  var meas = measuredRowCore_(RR_CAT, seg, payer, ctx.ds);
+  var walk = rrWalk_(seg, payer, ctx);
+  if (_baseSide || _cardModelLevel || !anyAmount_(meas)) return walk;
+  var cur = rrAnchor_(seg, payer);
+  if (!cur) return walk;
+  var out = zeroRow_();
+  RESOURCES.forEach(function(r){ out[r] = anchorOne_(num(meas[r]), num(cur[r]), num(walk[r])); });
+  return out;
+}
+/** The card sim's rungs for the instOrdinal-th River Rush instance (start-sorted): ONE exclusive group, a rung per
+ *  number of rounds cleared at its replay share, paying the expected envelopes / tickets of that many clears.
+ *  E = part x reach x SUM_n P(n) x cum(n) = the gains model's pack lane, instance by instance. ALL = the member
+ *  segments' rungs weighted by their players (a single ALL player stands in one segment). */
+function rrRungs_(seg, payer, ctx, instOrdinal, prof){
+  var insts = ((ctx.calNew && ctx.calNew[RR_LANE]) || []).slice().sort(function(a, b){ return a.start - b.start; });
+  if (!insts.length) return null;
+  if (segIsAll_(seg)){
+    var allR = [];
+    segMix_(payer, ctx.ds).forEach(function(m){
+      var one = rrRungs_(m.seg, payer, ctx, instOrdinal, prof);
+      if (!one) return;
+      one.groups[0].rungs.forEach(function(rg){
+        allR.push({ label: rg.label + ' [' + segLabel_(m.seg, ctx.ds) + ']', p: rg.p * num(one.participation) * m.w,
+                    packs: rg.packs, tickets: rg.tickets });
+      });
+    });
+    return allR.length ? { participation: 1, groups: [{ exclusive: true, rungs: allR }] } : null;
+  }
+  var x = insts[Math.max(0, Math.min(instOrdinal || 0, insts.length - 1))], L = rrInstLen_(x);
+  var o = rrLenOut_(seg, payer, L);
+  if (!o || !(o.part > 0)) return null;
+  var packsOf = function(c){
+    var p = null;
+    PACK_RES.forEach(function(r){ if (num(c[r]) > 0){ p = p || {}; p[r] = num(c[r]); } });
+    return p;
+  };
+  var dist = o.dist;
+  if (prof && prof.allRungs && dist.length) dist = [{ n: dist[dist.length - 1].n, p: 1 }];   // MAX: the most clears measured
+  var rungs = dist.filter(function(d){ return d.n > 0 && d.p > 0; }).map(function(d){
+    var c = o.cum(d.n);
+    return { label: d.n + ' round' + (d.n === 1 ? '' : 's') + ' cleared (' + L + '-day instance)', p: d.p,
+             packs: packsOf(c), tickets: num(c[TOF_TICKET]) };
+  }).filter(function(rg){ return rg.packs || rg.tickets > 0; });
+  if (!rungs.length) return null;
+  return { participation: profPart_(prof, o.part), groups: [{ exclusive: true, rungs: rungs }] };
+}
+/** The landing days inside an L-day instance: each day's share of the replay's clears (by value), or null. */
+function rrDayW_(seg, payer, L){
+  var o = rrLenOut_(seg, payer, L);
+  return (o && o.dayW && o.dayW.length === L) ? o.dayW.slice() : null;
+}
+/** The daily view's weight of one instance against the lane's others (x its reach): part(L) x value per participant. */
+function rrDailyInstW_(seg, payer, x){
+  var o = rrLenOut_(seg, payer, rrInstLen_(x));
+  return (o && o.part > 0) ? o.part * o.value : 0;
+}
+
+// ---- the play-by-play view (EcoGainsSim_PBP.gs, family 'rr') ---------------------------------------
+// Expected mode: the participant at the luck quantile of rounds cleared through today (among those who play today),
+// THEIR real day-k runs replayed - each clear of the day is one claim on the day-end row. Sampled mode: the session
+// trace itself climbs the ladder (a loss sends the player back to the start of the round), from the round the
+// luck-quantile participant had reached by yesterday; each clear is a claim on the play that made it. Place: the
+// luck quantile of P(place) (p25 = a better place, as the leaderboards of this view) in Expected mode, drawn in
+// Sampled mode; the bundle that place takes: the measured picks' most frequent (drawn when Sampled) while the round
+// is as ran, else the p-th most valuable bundle left.
+function rrPbp_(seg, payer, k, plays, sampled, luck, rng){
+  var out = { play: [], end: [], note: '' };
+  var RN = rrRuns_(), lad = rrLadder_(seg), cr = rrCellRows_(seg, payer);
+  if (!RN || !lad || !cr){ out.note = !lad ? 'no Ri block' : 'waiting for ' + RR_RUNS; return out; }
+  var cfg = rrCfg_(), last = RN.days, py = rrPay_(payer), nR = lad.rounds.length;
+  var lq = { p25: .25, p50: .5, p75: .75 }[luck] || .5;
+  var tok = function(rec, d){ return rec.days[(d > last) ? last : d]; };
+  var pairs = [];
+  cr.rows.forEach(function(rec){
+    if (!rrJoinedBy_(rec, Math.min(k, last))) return;
+    if (!sampled && !tok(rec, k)) return;                    // Expected: a participant who plays today
+    var seq = rrReplay_(rec, lad, k, cfg.cycle, last), before = 0;
+    seq.dayOf.forEach(function(d){ if (d < k) before++; });
+    pairs.push({ w: rec.w, all: seq.length, before: before, seq: seq });
+  });
+  if (!pairs.length){ out.note = 'no participant plays day ' + k; return out; }
+  pairs.sort(function(a, b){ return sampled ? (a.before - b.before) : (a.all - b.all); });
+  var W = pairs.reduce(function(a, x){ return a + x.w; }, 0), acc = 0, pick = pairs[pairs.length - 1];
+  for (var i = 0; i < pairs.length; i++){ acc += pairs[i].w; if (acc >= lq * W - 1e-9){ pick = pairs[i]; break; } }
+  var posAfter = function(n){
+    var p = 0;
+    for (var j = 0; j < n; j++){ p++; if (p >= nR){ if (cfg.cycle) p = (lad.lb >= 0) ? lad.lb : 0; else return -1; } }
+    return p;
+  };
+  var claim = function(posI, n){
+    var R = lad.rounds[posI], E = rrRoundE_(seg, py, lad, posI);
+    if (!E) return { rew: {}, note: 'round ' + R.k + ' cleared (no place data)' };
+    var place = E.place.length, c = 0, p;
+    var x = sampled ? rng() : lq;
+    for (p = 0; p < E.place.length; p++){ c += E.place[p]; if (x <= c + 1e-9){ place = p + 1; break; } }
+    var picks = rrAsRanRound_(lad, R) ? rrPicks_() : null, a = picks ? picks[R.k + '|' + place] : null, slot = -1;
+    var tot = a ? a.reduce(function(s, y){ return s + y; }, 0) : 0, s;
+    if (tot > 0){
+      if (sampled){ var y = rng() * tot, c3 = 0; for (s = 0; s < a.length; s++){ c3 += a[s]; if (y <= c3){ slot = s; break; } } }
+      else { var best = -1; for (s = 0; s < a.length; s++) if (a[s] > best){ best = a[s]; slot = s; } }
+    } else {
+      var vals = R.bundles.map(function(b){ return micValue_(b); });
+      var order = vals.map(function(v, s3){ return s3; }).sort(function(u, v){ return (vals[v] - vals[u]) || (u - v); });
+      slot = (order[place - 1] != null) ? order[place - 1] : -1;
+    }
+    var rew = {};
+    if (slot >= 0 && R.bundles[slot]) for (var r in R.bundles[slot]) if (num(R.bundles[slot][r])) rew[r] = num(R.bundles[slot][r]);
+    return { rew: rew, note: 'round ' + R.k + ' (' + R.req + ' wins in a row; clear ' + n + ' of the instance) - place ' + place +
+                             (slot >= 0 ? ', bundle ' + (slot + 1) + (tot > 0 ? ' (measured picks)' : ' (most valuable left)') : ', nothing left') };
+  };
+  if (!sampled){
+    var n0 = pick.before;
+    pick.seq.forEach(function(posI, j){ if (pick.seq.dayOf[j] === k) out.end.push(claim(posI, ++n0)); });
+    out.note = 'the ' + luck + ' participant of day ' + k + ': ' + pick.before + ' rounds before today, ' +
+               (pick.all - pick.before) + ' today (their measured runs)';
+    return out;
+  }
+  var posI = posAfter(pick.before), startPos = posI, prog = 0, n = pick.before;
+  plays.forEach(function(pl){
+    if (posI < 0) return;
+    if (!pl.win){ prog = 0; return; }
+    prog++;
+    if (prog >= lad.rounds[posI].req){
+      var g = claim(posI, ++n); g.n = pl.n; out.play.push(g);
+      prog = 0; posI++;
+      if (posI >= nR) posI = cfg.cycle ? ((lad.lb >= 0) ? lad.lb : 0) : -1;
+    }
+  });
+  out.note = 'starts at round ' + (startPos >= 0 ? lad.rounds[startPos].k : '-') + ' (' + pick.before +
+             ' cleared before today, ' + luck + '); a loss sends the trace back to the start of the round';
+  return out;
 }

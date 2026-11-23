@@ -206,6 +206,13 @@ if (rrOnCur && !rrOnNew){
   const ctx = Context.get();
   const saved = ctx.calCur['River Rush'];
   ctx.calCur['River Rush'] = [mkInst_(2, 7), mkInst_(16, 7), mkInst_(30, 4)];
+  // D114: a lane cal_curr runs is read from the export again - the fixture draws it, so it re-derives that rule too
+  const savedIgnore = ctx.ds.ignore;
+  if (typeof newSrcIgnore_ === 'function'){
+    const full = {}; for (const k in (ctx.calCurFull || {})) full[k] = ctx.calCurFull[k];
+    full['River Rush'] = ctx.calCur['River Rush'];
+    ctx.ds.ignore = newSrcIgnore_(full);
+  }
   resetAlloc();
   const cur = dailySeries_('River Rush', '100+', 'NONPAYER', ctx, false);
   const want = [...mkInst_(2, 7).days, ...mkInst_(16, 7).days, ...mkInst_(30, 4).days];
@@ -224,6 +231,7 @@ if (rrOnCur && !rrOnNew){
     check('River Rush is not a rank family: no settle shift (first paid day is day 2, not 3)', got[0] === 2);
   }
   if (saved === undefined) delete ctx.calCur['River Rush']; else ctx.calCur['River Rush'] = saved;
+  ctx.ds.ignore = savedIgnore;
   resetAlloc();
 }
 

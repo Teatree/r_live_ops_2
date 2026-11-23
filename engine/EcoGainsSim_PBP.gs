@@ -134,7 +134,10 @@ var PBP_EVENTS = {
   // (Red's Challenge) through the engine's eventInstProxy_, as in the gains model.
   'Mighty Ice Cream':  {cat:'Mighty Ice Cream', family:'lb', inst:'Mighty Ice Cream', cfg:'Mic_v2',
     lb:{posCol:0, r0:9, r1:33, c0:1, c1:22, hdr:8}},
-  'Night Sky':         {cat:'Daily Night Sky Prize', family:'nightsky'}
+  'Night Sky':         {cat:'Daily Night Sky Prize', family:'nightsky'},
+  // D114: River Rush (Ri + data_rr_*, RiverRush.gs rrPbp_): Expected = the luck participant's own measured runs of
+  // the day (claims on the day-end row); Sampled = the session trace climbs the ladder (claims on the plays)
+  'River Rush':        {cat:'River Rush', family:'rr'}
 };
 
 // ============================== CUSTOM FUNCTIONS =============================================
@@ -285,6 +288,17 @@ function pbpSimulate_(a){
     });
   });
 
+  // --- River Rush (D114): the round claims of the day, on its own random stream ---
+  active.forEach(function(ev){
+    if (ev.family !== 'rr' || typeof rrPbp_ !== 'function' || !RR_LANE_ON) return;
+    var rrRng = mulberry32_((mixSeed_(a) ^ 0x2545F491) >>> 0);
+    var rp = rrPbp_(cfgSeg, a.payer, ev.k, plays, a.sampled, a.luck, rrRng);
+    ev.rrNote = rp.note;
+    rp.play.forEach(function(g){ plays[g.n - 1].grants.push({ cat: 'River Rush', rew: g.rew, note: g.note }); });
+    rp.end.forEach(function(g){ grantsE.push({ cat: 'River Rush', rew: g.rew, note: g.note }); });
+    if (!rp.play.length && !rp.end.length) grantsE.push({ cat: 'River Rush', rew: {}, note: 'no round cleared today - ' + rp.note });
+  });
+
   // --- day-end LB payouts ---
   active.forEach(function(ev){
     if (!ev.spec.lb || !ev.endsToday) return;
@@ -399,6 +413,7 @@ function pbpEventState_(spec, label, inst, a, ctx, st, expWins){
   var ev = { spec: spec, cat: spec.cat, family: spec.family, earn: spec.earn || '', label: label,
              inst: inst, k: k, endsToday: (a.day === inst.start + inst.dur - 1),
              cum: 0, perWin: 0, todayTarget: 0 };
+  if (spec.family === 'rr') return ev;                       // D114: rrPbp_ does the rest
   if (spec.family === 'nightsky' || spec.family === 'lb'){
     if (spec.lb) ev.lbLadder = pbpLbLadder_(spec);
     if (spec.inst) ev.instRow = PBPData.inst(spec.inst, a.seg, a.payer);
@@ -705,7 +720,7 @@ function pbpEventsTable_(a){
       return false;
     });
     var payout = '-';
-    if ((ev.spec.lb && ev.endsToday) || ev.family === 'nightsky'){
+    if ((ev.spec.lb && ev.endsToday) || ev.family === 'nightsky' || ev.family === 'rr'){
       var gs = sim.grantsE.filter(function(x){ return x.cat === ev.cat; });
       if (gs.length) payout = gs.map(function(g){ return fmtBundle_(g.rew) + ' (' + g.note + ')'; }).join('; ');
     }
@@ -716,6 +731,7 @@ function pbpEventsTable_(a){
     else if (ev.earn === 'firstTry')      accr = '+' + ev.tokensPerLevel + ' / first-try win';
     else if (ev.earn === 'streakmult')    accr = 'streak x-mult, target +' + Math.round(ev.todayTarget);
     else if (ev.perWin)                   accr = '+' + Math.round(ev.perWin*100)/100 + ' / win';
+    else if (ev.family === 'rr')          accr = ev.rrNote || '-';                                  // D114
     rows.push([ev.cat, ev.endsToday ? 'YES' : 'no',
                Math.round(num(ev.start)*10)/10, accr, nextMs, payout]);
   });

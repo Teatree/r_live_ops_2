@@ -258,7 +258,8 @@ function csPopulation_(ctx){
       o.players = num(r[h['players_in_cell']]);
       var res = String(r[h['resource']]).trim(), cat = String(r[h['category']]).trim();
       o.earners[res] = num(r[h['resource_earners']]);
-      if (num(r[h['amount_per_earner']]) > 0) o.has[cat + '|' + res] = 1;
+      // D114: a NEW source's trace rows (the current calendar does not run it) are not the measured level
+      if (num(r[h['amount_per_earner']]) > 0 && !(ctx.ds.ignore && ctx.ds.ignore[cat])) o.has[cat + '|' + res] = 1;
     }
     out.perPlayer = ok && Object.keys(out.cells).length > 0;
   }

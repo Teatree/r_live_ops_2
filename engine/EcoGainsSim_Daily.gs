@@ -434,8 +434,11 @@ function placeWeights_(cat, insts, pWd, pWe, ds, seg, payer){
   }
   // timed: split the total across instances prop reach, then place within each instance
   var reaches = insts.map(function(inst){
-    return (typeof laneReach_ === 'function') ? laneReach_(DAILY_CAL_LABEL[cat], inst, pWd, pWe, seg, payer)   // D100
-                                              : reachOne_(inst, pWd, pWe); });
+    var q = (typeof laneReach_ === 'function') ? laneReach_(DAILY_CAL_LABEL[cat], inst, pWd, pWe, seg, payer)   // D100
+                                               : reachOne_(inst, pWd, pWe);
+    // D114: River Rush instances of different lengths pay different amounts per player reached
+    if (cat === 'River Rush' && typeof rrDailyInstW_ === 'function' && RR_LANE_ON) q *= rrDailyInstW_(seg, payer, inst);
+    return q; });
   var sumR = 0; reaches.forEach(function(x){ sumR += x; });
   insts.forEach(function(inst, i){
     var instShare = sumR > 0 ? reaches[i]/sumR : 1/insts.length;
@@ -515,6 +518,11 @@ function innerWeights_(cat, inst, pDay, ds, seg, payer){
   if (DAILY_LASTDAY[cat]){
     for (j = 0; j < n; j++) out.push(j === n-1 ? 1 : 0);
     return out;
+  }
+  // D114: River Rush lands on the days its replayed clears fall on
+  if (cat === 'River Rush' && typeof rrDayW_ === 'function' && RR_LANE_ON){
+    var rw = rrDayW_(seg, payer, n);
+    if (rw) return rw;
   }
   if (DAILY_MARGINAL[cat]){
     // D60 (4): the MEAN curve under the settle model; p50 under legacy (bit-identical). A v4 that
@@ -824,8 +832,10 @@ function packGrantPlan_(seg, payer, ctx, prof){
       if (!(reach > 0)) return;
       var days = ((inst && inst.days) || []).filter(function(d){ return d >= 1 && d <= DAILY_DAYS; });
       if (!days.length) return;
-      var w;
-      if (DAILY_LASTDAY[cat]){
+      var w, rrw = (cat === 'River Rush' && typeof rrDayW_ === 'function' && RR_LANE_ON) ? rrDayW_(seg, payer, days.length) : null;   // D114
+      if (rrw){
+        w = rrw;
+      } else if (DAILY_LASTDAY[cat]){
         w = days.map(function(_, j){ return j === days.length - 1 ? 1 : 0; });
       } else if (DAILY_MARGINAL[cat]){
         var curve = ds.accrualCurve(DAILY_MARGINAL[cat], seg, payer, false);

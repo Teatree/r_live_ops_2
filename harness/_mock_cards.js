@@ -83,7 +83,9 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
     // LiveOpsCal_NS_HH_segs (5), 2026-11-19 21:52 export, with display/Ri_v1.xlsx overlaid (D113: River Rush)
     v3z6: '_mockdata_v3z6.json',
     // LiveOpsCal_NS_HH_segs (6), 2026-11-19 23:38 export: the first River Rush pull (data_rr_*)
-    v3z7: '_mockdata_v3z7.json' };
+    v3z7: '_mockdata_v3z7.json',
+    // LiveOpsCal_NS_HH_segs (9), 2026-11-23: River Rush on cal_new row 14 (two 1-day instances), Red's Challenge on one row
+    v3z8: '_mockdata_v3z8.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';
@@ -223,6 +225,8 @@ const cardSrc = fs.readFileSync(ENGINE('CardOpenings.gs'), 'utf8');
 // declarations would be function-local and invisible to the checks below. Every reload point
 // below repeats the three evals for the same reason (same pattern as _mock_daily.js).
 eval(v4Src); eval(dailySrc); eval(cardSrc); _sheetValsCache = {};
+// D114: River Rush's calendar lane lives in RiverRush.gs (v4 calls it when it is loaded, as the live project does)
+eval(fs.readFileSync(ENGINE('RiverRush.gs'), 'utf8'));
 
 // strips comments so a gate can look for real code, not prose in a doc block
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

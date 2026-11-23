@@ -59,7 +59,7 @@
  *                  Σ_k S_dur(ReqAccum_k) x reward_k x reach(inst); data_RM percentiles.
  *                  Split configs since 2026-07-10 (HARDCODED, see CLAUDE.md): start-sorted
  *                  instances #1-#3 read RM_1st, #4-#5 RM_2nd (SPTx2); fallback to RM.
- *   River Rush     calendar-driven branches (D4): no cal_new instances today → 0
+ *   River Rush     D114: a NEW source on cal_new, priced bottom-up in RiverRush.gs (rrSim_; TODAY = cal_curr's walk)
  *   PACKS (D19)    the six card-collection pack tiers are SIMULATED-SIDE ONLY — data_gains has no
  *                  pack rows, so measured is 0 and the multiplicative model can never produce one.
  *                  Every source instead prices packs bottom-up on cal_new (packLane_):
@@ -204,7 +204,8 @@ var SEG_PARENT = { '250+': '100-249' };
 //                             the segments' average - one average player reaches tiers the low
 //                             segments never do. Six segments describe the population better than one.
 var SEG_MIX_CATS = { 'Saga': 1, 'Daily Night Sky Prize': 1, 'ToF': 1,
-                     'Season Pass (Free)': 1, 'Season Pass (Paid)': 1 };
+                     'Season Pass (Free)': 1, 'Season Pass (Paid)': 1,
+                     'River Rush': 1 };   // D114: one Ri block per segment, no data_rr_runs rows for ALL
 /** D108: SEG_MIX_CATS, plus a collection whose sheets carry one block per segment (an ALL player has no block -
  *  its row is the member segments pooled, as Night Sky's). Static otherwise: an old single-ladder workbook keeps
  *  ALL's own row, bit for bit. */
@@ -502,6 +503,11 @@ function measuredRow_(cat, seg, payer, ds){
     if (anyAmount_(row)) return row;
     var nl = newLbAnchor_(cat, seg, payer);
     return nl || row;
+  }
+  // D114: River Rush, a NEW source - TODAY is its own walk over cal_curr wherever the export is silent
+  if (cat === 'River Rush' && RR_LANE_ON && typeof rrAnchor_ === 'function'){
+    if (anyAmount_(row)) return row;
+    return rrAnchor_(seg, payer) || row;
   }
   if (!PACK_ANCHORED || cat === 'Rainbow Maker' || bottomUpHasData_(row)) return row;
   var pk = (cat === 'Season Pass (Free)') ? spFreePacksSynth_(seg, payer, ds) : packAnchorRow_(cat, seg, payer);
@@ -1480,7 +1486,29 @@ function pacedSurv_(S, pace){
 // no RR instances → branch (a) fires and SIMULATED = 0 (DIFF = -measured). If RR returns to
 // both calendars it re-prices via the generic collection path with its 8-day curve, no code change.
 function simRiverRush(seg, payer, ctx){
+  // D114: the calendar lane of RiverRush.gs (a NEW source, priced bottom-up on the Ri ladder and the data_rr_* pull)
+  if (RR_LANE_ON && typeof rrSim_ === 'function') return rrSim_(seg, payer, ctx);
   return collectionSim_('River Rush', 'River Rush', 'River Rush', seg, payer, ctx, false);
+}
+// ---- D114 (2026-11-23): River Rush is a NEW source on cal_new ----------------------------------------------------
+// The lane lives in RiverRush.gs (rrSim_ / rrAnchor_ / rrRungs_, see its D114 block). Two engine-side rules:
+//   * the TODAY side is the same walk over cal_curr (0 while cal_curr runs no River Rush), never the export trace;
+//   * NEW_SOURCE_LANES: data_gains rows of a source whose lane cal_curr does not run (on any day of its grid) are
+//     not read - LiveOpsCal_NS_HH_segs (9) carries 2-30 River Rush recipients per cell (Variant A and Control) of
+//     an event that is on neither calendar's window. Read as the measured level they made the change summary
+//     convert the bottom-up row x earners / players and call it 'anchored'.
+// RR_LANE_ON = false restores D113c exactly (the old collection path, the trace read as measured).
+var RR_LANE_ON = true;
+var NEW_SOURCE_LANES = { 'River Rush': 'River Rush' };
+/** { cat: 1 } of the NEW sources whose export rows are not read: cal_curr (its whole grid) runs none of the lane. */
+function newSrcIgnore_(calCurFull){
+  var o = {};
+  if (!RR_LANE_ON) return o;
+  for (var cat in NEW_SOURCE_LANES){
+    var l = NEW_SOURCE_LANES[cat];
+    if (!((calCurFull || {})[l] || []).length) o[cat] = 1;
+  }
+  return o;
 }
 
 // Shared timed core. Branches (uniform for every calendar-driven source):
@@ -1919,6 +1947,9 @@ function packRungs_(cat, seg, payer, ctx, instOrdinal, prof){
     // across the instance days, which is what could put the first milestone on the LAST day.
     return { participation: part, groups: [{ exclusive: exclusive, rungs: rungs }] };
   }
+
+  // D114: River Rush - one exclusive group per instance, a rung per number of rounds cleared
+  if (cat === 'River Rush' && RR_LANE_ON && typeof rrRungs_ === 'function') return rrRungs_(seg, payer, ctx, instOrdinal, prof);
 
   var lb = LB_R_SPECS[cat];
   if (lb){
@@ -6848,6 +6879,7 @@ var Context = (function(){
     // D71: export amounts are read at the window's level (windowScale_); none on a whole-grid window
     // D79: an export that carries its own dates is scaled from THAT span to the window instead
     var _ctxRef = _c;
+    _c.ds.ignore = newSrcIgnore_(wc.calCurFull);          // D114
     _c.dataSpan = dataSpanInWindow_(_c.ds);
     // D87: per event where the export_scale table says the event's payout days match the feed
     _c.ds.scaleFn = _c.dataSpan ? function(cat, seg, payer, res){
@@ -7596,7 +7628,10 @@ var DataStore = (function(){
       scaleFn: null,
       // D79: the dates the export covers ({start, end, days} in days since 1970), or null
       span: dataSpanOf_(gainsVals),
+      // D114: NEW sources the current calendar does not run - their export rows are not read (newSrcIgnore_)
+      ignore: {},
       gains: function(seg, payer, cat, res){
+        if (this.ignore && this.ignore[cat]) return 0;
         var cs = segCanon_(seg);
         var v = num(gMap[[cs, payer, cat, res].join('|')]);       // never the parent's: a missing row is a measured 0
         return (v && this.scaleFn) ? v * this.scaleFn(cat, cs, payer, res) : v; },
@@ -7605,7 +7640,7 @@ var DataStore = (function(){
       // D94: the pull's population behind an amount. hasGain: the export carries (category, resource) for
       // the cell; earners: the resource's earners there (0 = unknown); players: the cell's players
       // (data_gains' players_in_cell, else data_seg_beh's).
-      hasGain: function(seg, payer, cat, res){ return num(gMap[[segCanon_(seg), payer, cat, res].join('|')]) > 0; },
+      hasGain: function(seg, payer, cat, res){ if (this.ignore && this.ignore[cat]) return false; return num(gMap[[segCanon_(seg), payer, cat, res].join('|')]) > 0; },
       earners: function(seg, payer, res){ return num(gEarn[[segCanon_(seg), payer, res].join('|')]); },
       players: function(seg, payer){
         var cs = segCanon_(seg), n = num(gPlayers[[cs, payer].join('|')]);
