@@ -14,6 +14,7 @@
 //   L10 the change summary: the River Rush row is per player as computed (no earners conversion) and 'bottom-up'
 //   L11 the daily view: the window total on the instance days only, conserved
 //   L12 the play-by-play view: River Rush claims on an instance day, Expected identical across seeds
+//   L18 (D117) the bundle-pick note on every Ri block's Bundle header and on 'Bundle chosen by'
 //   L13-L16 (D115) the local sim is a menu run (values + formats at AI6 / AI16, inputs read, stale content cleared,
 //           no custom function left); Ri_v2 is the redesign's config (TODAY stays on Ri; no AS RAN there -> Ri's)
 const fs = require('fs'), path = require('path');
@@ -212,6 +213,12 @@ function GATES(){
     gate('L13 the rounds table of "Rounds of" (20-39) under its bar', sameR, 'bar row ' + rb);
     const anyF = data['Ri'].values.some(r => r.some(c => /ECOGAINS_RR/.test(String(c))));
     gate('L14 no ECOGAINS_RR formula is left and the stale rows are gone', !anyF && !data['Ri'].values.some(r => r.some(c => c === 'stale row')));
+    // D117: the pick-probability note on every block's 'Bundle' header and on 'Bundle chosen by'
+    const notes = data['Ri'].notes || {}, want = rrPickNote_(5, 5), bl = rrOn_('Ri', () => rrBlocks_());
+    const onBlocks = Object.keys(bl).every(l => notes[(bl[l].row + 2) + ',2'] === want);
+    const chosenC = rndT[0].indexOf('Bundle chosen by') + 35;
+    gate('L18 the pick note sits on the Bundle header of every block (' + Object.keys(bl).length + ') and on "Bundle chosen by"',
+         onBlocks && notes[(rb + 1) + ',' + chosenC] === want && /\d+ headers/.test(msg), Object.keys(notes).length + ' notes');
     gate('L14 the custom functions are gone (a leftover formula cannot re-run)', typeof ECOGAINS_RR === 'undefined' && typeof ECOGAINS_RR_ROUNDS === 'undefined');
     gate('L14 a stamp says when and on which inputs', data['Ri'].values.some(r => r.some(c => /^Filled .*NONPAYER, p75, rounds of 20-39/.test(String(c)))));
     // Ri_v2: a copy reads the same; the redesign side reads it, the current side keeps Ri

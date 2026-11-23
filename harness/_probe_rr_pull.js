@@ -2,7 +2,8 @@
 //   node harness/_probe_rr_pull.js [--data v3z7] [--day 7]
 // Prints, per segment x payer: participation; the replay of the AS RAN ladder against data_rr_days
 // (rounds_cum mean / p50 / p90 at the day); the model's payout per participant against data_rr_gains per
-// resource; finishes vs picks; place shares; the share of first finishers who took bundle 1 ("Top").
+// resource; finishes vs picks; place shares; the share of first finishers who took bundle 1 ("Top"); the engine's
+// 3x rule's place-1 chance of the most valuable bundle (D117) beside the measured one.
 const fs = require('fs'), path = require('path');
 if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z7');
 const CARDS = fs.readFileSync(path.join(__dirname, '_mock_cards.js'), 'utf8');
@@ -42,7 +43,19 @@ function PROBE(){
         f(grp(UL, md)) + ' vs ' + f(grp(UL, r => gd[r])) + '  ' + f(grp(BO, md)) + ' vs ' + f(grp(BO, r => gd[r])));
   }));
   // finishes vs picks, and what the first finisher takes
-  const P = rrPlaces_(), K = rrPicks_();
+  // the measured picks, read here only (D117: the engine no longer reads data_rr_picks)
+  const P = rrPlaces_(), K = (() => {
+    const v = (data['data_rr_picks'] || {}).values || [], h = {}; (v[0] || []).forEach((x, i) => h[String(x).trim().toLowerCase()] = i);
+    if (h.round == null || h.slot == null) return {};
+    const hasAll = h.segment != null && v.some((r, i) => i && segCanon_(r[h.segment]) === 'ALL');
+    const base0 = v.some((r, i) => i && +r[h.slot] === 0), M = {};
+    v.forEach((r, i) => { if (!i || (hasAll && segCanon_(r[h.segment]) !== 'ALL')) return;
+      const k = Math.round(+r[h.round]), pl = Math.round(+r[h.place]), sl = Math.round(+r[h.slot]) + (base0 ? 1 : 0), n = +r[h.picks];
+      if (!(n > 0) || !(sl >= 1 && sl <= 20) || !(pl >= 1 && pl <= 5)) return;
+      const a = (M[k + '|' + pl] = M[k + '|' + pl] || []); while (a.length < sl) a.push(0); a[sl - 1] += n; });
+    return M;
+  })();
+  say('\n(D117: the engine prices each pick with the 3x rule; these are the measured picks for comparison)');
   say('\nround  finishes(all cells)  picks(ALL)  place-1 share  first finisher took bundle 1 / most valuable (item_vals)');
   for (let k = 1; k <= 15; k++){
     const a = P['*|ALL|' + k] || [], fin = a.reduce((x, y) => x + y, 0);

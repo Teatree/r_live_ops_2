@@ -132,6 +132,9 @@ function mkRange(name, r1, c1, nr, nc) {
   return {
     getRow: () => r1, getColumn: () => c1,
     getNumRows: () => nr, getNumColumns: () => nc,
+    // D117: notes kept per sheet (data[name].notes['row,col']) so a gate can read them back
+    setNote: function(t){ (sh.notes = sh.notes || {})[r1 + ',' + c1] = String(t); return this; },
+    getNote: () => ((sh.notes || {})[r1 + ',' + c1] || ''),
     getValues: () => {
       const out = [];
       for (let r = r1; r < r1 + nr; r++) {

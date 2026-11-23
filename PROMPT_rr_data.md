@@ -113,6 +113,8 @@ One row per (`segment`, `payer_flag`, `round`, `place`). `round` 1..15 is the co
 
 ### 3.4 `data_rr_picks` (which bundle each place took)
 
+> **No longer needed by the engine (D117, 2026-11-23):** bundle picks are modelled by a rule (most valuable left 3x as often as the next). Keep the query only for comparison (`harness/_probe_rr_pull.js`).
+
 One row per (`segment`, `round`, `place`, `slot`). `slot` 1..5 = the position of the bundle in `rewardCandidates`
 (1-based). Both payers pooled, `ALL` rows included.
 

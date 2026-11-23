@@ -7933,7 +7933,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_streaks','data_event_inst',
   'data_ns_rounds','data_ns_progress',   // D106: Night Sky round claims and the streak-progress curve
   'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
-  'Ri','Ri_v2','data_rr_runs','data_rr_days','data_rr_places','data_rr_picks',   // D113: River Rush (RiverRush.gs, the Ri local sim)
+  'Ri','Ri_v2','data_rr_runs','data_rr_days','data_rr_places',   // D113: River Rush (RiverRush.gs, the Ri local sim); data_rr_picks not read since D117
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.

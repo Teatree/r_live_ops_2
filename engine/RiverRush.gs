@@ -23,16 +23,16 @@
  *                     exact for any ladder, no streak model; the play is held as it was
  *   place           = data_rr_places (round finishes by place, per cell and round; a cell with too few finishes
  *                     reads the cell over all rounds, then both payers, then its parent segment, then ALL)
- *   bundle taken    = while a round's bundles all equal the AS RAN block (the ladder the data was measured on) the
- *                     measured picks (data_rr_picks, ALL segments); otherwise - or where a place has no measured
- *                     pick - the finisher at place p takes the p-th most valuable bundle on item_vals (greedy)
+ *   bundle taken    = D117 (2026-11-23, user): the finishers pick in place order from the bundles left; each takes the
+ *                     most valuable one left (item_vals) 3x as often as the next, that one 3x the one after, etc.
+ *                     (rrPickMatrix_; the table is a note on the Ri block headers). data_rr_picks is not read
  *   reward of a clear = SUM_p P(place p) x the bundle place p takes; a participant's payout = the sum over their
  *                     clears. Value = item_vals row 3 (envelopes priced, tickets at ToF_Value).
  * Until data_rr_runs lands the local sim shows the ladder and says what it is waiting for (PROMPT_rr_data.md).
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D115  2026-11-23';
+var RRX_BUILD = 'RiverRush.gs D117  2026-11-23';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 // D115: Ri is the current config, Ri_v2 (when the workbook has one) the redesign's - the base / _v2 rule of every other
 // source. RR_SHEET is the sheet being read right now (rrOn_ switches it); every config memo is keyed by it.
@@ -53,7 +53,7 @@ function rrSideSheet_(base){
   return _rrCache[k] ? RR_V2_SHEET : RR_BASE_SHEET;
 }
 var RR_LBL_DUR = 'EventDuration', RR_LBL_CYCLE = 'cycleRounds', RR_LBL_PART = 'Participation override (all segments)';
-var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places', RR_PICKS = 'data_rr_picks';
+var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places';
 var RR_MIN_FINISHES = 30;          // a place distribution on fewer round finishes reads the next, wider pool
 var RR_PLACES_N = 5;               // groupSize: places per round
 // D113b: index columns a pull may fill with something else (an item id, a date, a 0-based index). A value past
@@ -148,16 +148,6 @@ function rrBundleKey_(b){
   var ks = Object.keys(b || {}).filter(function(r){ return num(b[r]) !== 0; }).sort();
   return ks.map(function(r){ return r + ':' + num(b[r]); }).join('|');
 }
-/** True when round k of `lad` pays the same bundles, slot for slot, as round k of the AS RAN block. */
-function rrAsRanRound_(lad, R){
-  var A = rrAsRan_();
-  if (!A) return false;
-  var a = A.rounds.filter(function(x){ return x.k === R.k; })[0];
-  if (!a || a.bundles.length !== R.bundles.length) return false;
-  for (var s = 0; s < R.bundles.length; s++) if (rrBundleKey_(a.bundles[s]) !== rrBundleKey_(R.bundles[s])) return false;
-  return true;
-}
-
 // ---- data ----------------------------------------------------------------------------------------
 function rrRead_(name, need){
   var v = sheetVals_(name);
@@ -300,34 +290,6 @@ function rrPlaceP_(seg, payer, k){
   }
   return null;
 }
-/** data_rr_picks -> { 'round|place': [picks by slot] }: the ALL rows when the sheet has them, else every row pooled. */
-function rrPicks_(){
-  if (_rrCache.picks !== undefined) return _rrCache.picks;
-  var t = rrRead_(RR_PICKS, ['round', 'place', 'slot', 'picks']);
-  if (!t) return (_rrCache.picks = null);
-  var hasAll = false, sc = t.h['segment'];
-  if (sc != null) for (var i = 1; i < t.v.length; i++) if (segCanon_((t.v[i] || [])[sc]) === SEG_ALL){ hasAll = true; break; }
-  var M = {}, zero = false, top = 0;
-  for (var z = 1; z < t.v.length; z++){
-    var zs = nsNumOrNull_((t.v[z] || [])[t.h['slot']]);
-    if (zs === 0) zero = true; if (zs > top) top = zs;
-  }
-  var base0 = zero && top <= RR_MAX_SLOT - 1;      // a 0-based slot (m_item as logged): shift to 1-based
-  for (var j = 1; j < t.v.length; j++){
-    var row = t.v[j] || [];
-    if (sc != null && hasAll && segCanon_(row[sc]) !== SEG_ALL) continue;
-    var k = Math.round(num(row[t.h['round']])), p = Math.round(num(row[t.h['place']]));
-    var s = Math.round(num(row[t.h['slot']])) + (base0 ? 1 : 0), n = num(row[t.h['picks']]);
-    if (!(n > 0)) continue;
-    if (!(k >= 1 && k <= RR_MAX_ROUND) || !(p >= 1 && p <= RR_MAX_PLACE) || !(s >= 1 && s <= RR_MAX_SLOT)){
-      rrSkip_(RR_PICKS, 'round ' + k + ' place ' + p + ' slot ' + s); continue; }
-    var a = (M[k + '|' + p] = M[k + '|' + p] || []);
-    while (a.length < s) a.push(0);
-    a[s - 1] += n;
-  }
-  return (_rrCache.picks = M);
-}
-
 // ---- the model -------------------------------------------------------------------------------------
 /** The rounds one participant clears on `lad` over instance days 1..D: round positions (0-based) in order, with
  *  out.dayOf[j] = the instance day of the j-th clear. D114 (user decision 2026-11-23): `last` = the last day the pull
@@ -362,22 +324,69 @@ function rrRoundE_(seg, payer, lad, i){
   var R = lad.rounds[i], P = rrPlaceP_(seg, payer, R.k);
   if (!P) return (_rrCache[key] = null);
   var nb = R.bundles.length, vals = R.bundles.map(function(b){ return micValue_(b); });
-  var order = vals.map(function(v, s){ return s; }).sort(function(a, b){ return (vals[b] - vals[a]) || (a - b); });
-  var picks = rrAsRanRound_(lad, R) ? rrPicks_() : null, w = [], meas = false, greedy = false, s;
+  var order = rrValueOrder_(vals), M = rrPickMatrix_(nb, P.p.length), w = [], s;
   for (s = 0; s < nb; s++) w.push(0);
   P.p.forEach(function(pp, pi){
-    if (!(pp > 0)) return;
-    var a = picks ? picks[R.k + '|' + (pi + 1)] : null, tot = a ? a.reduce(function(x, y){ return x + y; }, 0) : 0;
-    if (tot > 0){ meas = true; for (var q = 0; q < Math.min(nb, a.length); q++) w[q] += pp * a[q] / tot; }
-    else { greedy = true; if (order[pi] != null) w[order[pi]] += pp; }   // past the last bundle: nothing left to take
+    if (!(pp > 0) || !M[pi]) return;
+    for (var rk = 0; rk < nb; rk++) w[order[rk]] += pp * M[pi][rk];   // past the last bundle: nothing left to take
   });
   var e = {}, value = 0;
   for (s = 0; s < nb; s++){
     for (var r in R.bundles[s]) e[r] = num(e[r]) + w[s] * num(R.bundles[s][r]);
     value += w[s] * vals[s];
   }
-  var how = (meas && !greedy) ? 'measured picks' : meas ? 'measured picks + most valuable left' : 'most valuable left (item_vals)';
+  var how = 'most valuable left, ' + RR_PICK_RATIO + 'x the next (item_vals)';
   return (_rrCache[key] = { e: e, w: w, place: P.p, how: how, src: P.src, value: value });
+}
+
+// ---- D117 (2026-11-23, user): THE BUNDLE PICK ---------------------------------------------------------
+// The finishers of a round pick in place order from the bundles still left. Each one takes the most valuable bundle
+// left (item_vals row 3) RR_PICK_RATIO times as often as the next most valuable, that one RR_PICK_RATIO times as often
+// as the one after, and so on. Not a sheet input (user decision): the probabilities are on a note on the 'Bundle'
+// header of every Ri / Ri_v2 block and on 'Bundle chosen by' (rrPickNote_, written by Fill River Rush local sim).
+// It replaces D113's measured picks (data_rr_picks while a round was as ran, else greedy), which is no longer read.
+var RR_PICK_RATIO = 3;
+/** Slots of a round's bundles, most valuable first (ties: the lower slot first). */
+function rrValueOrder_(vals){
+  return vals.map(function(v, s){ return s; }).sort(function(a, b){ return (vals[b] - vals[a]) || (a - b); });
+}
+/** M[p][r]: the chance the finisher at place p+1 takes the (r+1)-th most valuable of n bundles, the places before
+ *  them having picked by the same rule (exact, over the sets of bundles left). A place past the n-th gets nothing. */
+function rrPickMatrix_(n, places){
+  var key = 'pickM|' + n + '|' + places;
+  if (_rrCache[key] !== undefined) return _rrCache[key];
+  var out = [], st = {}, p, r;
+  for (p = 0; p < places; p++){ var row = []; for (r = 0; r < n; r++) row.push(0); out.push(row); }
+  if (n > 0) st[(1 << n) - 1] = 1;
+  for (p = 0; p < places; p++){
+    var nx = {};
+    for (var m in st){
+      var mk = +m, pr = st[m], rem = [], W = 0;
+      for (r = 0; r < n; r++) if (mk & (1 << r)) rem.push(r);
+      rem.forEach(function(x, j){ W += Math.pow(RR_PICK_RATIO, -j); });
+      rem.forEach(function(x, j){
+        var q = pr * Math.pow(RR_PICK_RATIO, -j) / W, k = mk & ~(1 << x);
+        out[p][x] += q; nx[k] = (nx[k] || 0) + q;
+      });
+    }
+    st = nx;
+  }
+  return (_rrCache[key] = out);
+}
+/** The note text: the pick probabilities by place, for n bundles. */
+function rrPickNote_(n, places){
+  n = n || RR_PLACES_N; places = places || RR_PLACES_N;
+  var M = rrPickMatrix_(n, places), pad = function(s, w){ s = String(s); while (s.length < w) s = ' ' + s; return s; };
+  var lines = ['Bundle choice (D117): each finisher picks from the bundles still left and takes the most valuable one',
+               '(item_vals row 3) ' + RR_PICK_RATIO + 'x as often as the next most valuable, that one ' + RR_PICK_RATIO +
+               'x as often as the one after, etc.', '',
+               'Chance by finishing place (rows) of taking the k-th most valuable of the ' + n + ' bundles (columns):', '',
+               pad('', 8) + M[0].map(function(x, r){ return pad('#' + (r + 1), 7); }).join('')];
+  M.forEach(function(row, p){
+    lines.push(pad('Place ' + (p + 1), 8) + row.map(function(x){ return pad((100 * x).toFixed(1) + '%', 7); }).join(''));
+  });
+  lines.push('', '#1 = the most valuable bundle. Equal values: the lower bundle number counts as more valuable.');
+  return lines.join('\n');
 }
 /** D114: had this participant joined by instance day L? Its join_day when the pull carries one, else its first
  *  played day (a participant who joined and never played a level has join_day and no played day). */
@@ -734,8 +743,8 @@ function rrDailyInstWOn_(seg, payer, x){
 // trace itself climbs the ladder (a loss sends the player back to the start of the round), from the round the
 // luck-quantile participant had reached by yesterday; each clear is a claim on the play that made it. Place: the
 // luck quantile of P(place) (p25 = a better place, as the leaderboards of this view) in Expected mode, drawn in
-// Sampled mode; the bundle that place takes: the measured picks' most frequent (drawn when Sampled) while the round
-// is as ran, else the p-th most valuable bundle left.
+// Sampled mode; the bundle that place takes (D117): drawn from the place's pick distribution when Sampled, its most
+// likely bundle when Expected.
 /** D115: base = the play-by-play runs cal_curr (Ri), else Ri_v2 when it exists. */
 function rrPbp_(seg, payer, k, plays, sampled, luck, rng, base){
   var a = arguments;
@@ -771,20 +780,18 @@ function rrPbpOn_(seg, payer, k, plays, sampled, luck, rng){
     var place = E.place.length, c = 0, p;
     var x = sampled ? rng() : lq;
     for (p = 0; p < E.place.length; p++){ c += E.place[p]; if (x <= c + 1e-9){ place = p + 1; break; } }
-    var picks = rrAsRanRound_(lad, R) ? rrPicks_() : null, a = picks ? picks[R.k + '|' + place] : null, slot = -1;
-    var tot = a ? a.reduce(function(s, y){ return s + y; }, 0) : 0, s;
-    if (tot > 0){
-      if (sampled){ var y = rng() * tot, c3 = 0; for (s = 0; s < a.length; s++){ c3 += a[s]; if (y <= c3){ slot = s; break; } } }
-      else { var best = -1; for (s = 0; s < a.length; s++) if (a[s] > best){ best = a[s]; slot = s; } }
-    } else {
-      var vals = R.bundles.map(function(b){ return micValue_(b); });
-      var order = vals.map(function(v, s3){ return s3; }).sort(function(u, v){ return (vals[v] - vals[u]) || (u - v); });
-      slot = (order[place - 1] != null) ? order[place - 1] : -1;
-    }
+    // D117: the place's pick distribution - drawn when Sampled, its most likely bundle when Expected
+    var vals = R.bundles.map(function(b){ return micValue_(b); }), order = rrValueOrder_(vals);
+    var Mp = rrPickMatrix_(R.bundles.length, Math.max(place, E.place.length))[place - 1] || [], slot = -1, rk, best = 0;
+    if (sampled){
+      var y = rng(), c3 = 0;
+      for (rk = 0; rk < Mp.length; rk++){ c3 += Mp[rk]; if (y <= c3 + 1e-12){ slot = order[rk]; break; } }
+    } else for (rk = 0; rk < Mp.length; rk++) if (Mp[rk] > best + 1e-12){ best = Mp[rk]; slot = order[rk]; }
     var rew = {};
     if (slot >= 0 && R.bundles[slot]) for (var r in R.bundles[slot]) if (num(R.bundles[slot][r])) rew[r] = num(R.bundles[slot][r]);
     return { rew: rew, note: 'round ' + R.k + ' (' + R.req + ' wins in a row; clear ' + n + ' of the instance) - place ' + place +
-                             (slot >= 0 ? ', bundle ' + (slot + 1) + (tot > 0 ? ' (measured picks)' : ' (most valuable left)') : ', nothing left') };
+                             (slot >= 0 ? ', bundle ' + (slot + 1) + ' (' + (sampled ? 'drawn' : 'most likely') + ', ' +
+                                          RR_PICK_RATIO + 'x rule)' : ', nothing left') };
   };
   if (!sampled){
     var n0 = pick.before;
@@ -952,5 +959,25 @@ function rrFillOne_(sh, name){
   st.setValue('Filled ' + stampNow_() + ' (' + payer + ', ' + pct + ', rounds of ' + seg + '). Values: re-run EcoGainsSim > ' +
               'Fill River Rush local sim after editing a ladder, these inputs or a data_rr_* pull.');
   st.setFontSize(9); st.setFontColor('#808080'); st.setFontFamily('Arial');
-  return name + ': ' + (sw.rows - 1) + ' segments, ' + (rw.rows - 1) + ' rounds of ' + seg + ' (' + payer + ', ' + pct + ')';
+  var nNotes = rrSetPickNotes_(sh, v, rndT, rb + 2, c0 + 1);
+  return name + ': ' + (sw.rows - 1) + ' segments, ' + (rw.rows - 1) + ' rounds of ' + seg + ' (' + payer + ', ' + pct + ')' +
+         (nNotes ? ', pick note on ' + nNotes + ' headers' : '');
+}
+/** D117: the pick-probability note on the 'Bundle' header of every block (for the block's bundle count) and on the
+ *  rounds table's 'Bundle chosen by' header. Returns how many notes were written. */
+function rrSetPickNotes_(sh, v, rndT, rndRow, rndCol){
+  var n = 0, B = rrBlocks_();
+  Object.keys(B).forEach(function(lab){
+    var hr = B[lab].row + 1, h = nsHdr_(v[hr]), nb = 0;
+    if (h['bundle'] == null) return;
+    B[lab].rounds.forEach(function(R){ nb = Math.max(nb, R.bundles.length); });
+    var c = sh.getRange(hr + 1, h['bundle'] + 1);
+    if (c.setNote){ c.setNote(rrPickNote_(nb || RR_PLACES_N, RR_PLACES_N)); n++; }
+  });
+  var j = (rndT[0] || []).indexOf('Bundle chosen by');
+  if (j >= 0){
+    var c2 = sh.getRange(rndRow, rndCol + j);
+    if (c2.setNote){ c2.setNote(rrPickNote_(RR_PLACES_N, RR_PLACES_N)); n++; }
+  }
+  return n;
 }

@@ -3,9 +3,10 @@
 //   node harness/_mock_rr.js [--data v3z6]
 // Asserts the RULES, by hand or by fixture - never the synthetic numbers:
 //   R1  every block (0-9 .. 100+ and AS RAN) reads as the server JSON ladder; 250+ reads 100+; ALL reads none
-//   R2  an edit to one block is read for that segment only; an edited round loses its 'as ran' status
+//   R2  an edit to one block is read for that segment only
 //   R3  the replay by hand: no checkpoint inside a round, runs open across days, the loop, cycleRounds off, the day cut
-//   R4  take chances: measured picks on an as-ran round, the most valuable bundle left on an edited one; sum = 1
+//   R4  take chances (D117): SUM P(place) x the 3x pick matrix over the value order; data_rr_picks changes nothing; sum = 1
+//   R13 (D117) the pick matrix by hand (3x ratio, depletion, rows and columns sum to 1, fewer bundles than places), the note
 //   R5  the reward of a clear = SUM take chance x bundle
 //   R6  ECOGAINS_RR = the cell computed by hand from the same replay (rounds, value, per player online)
 //   R7  ECOGAINS_RR_ROUNDS: first-pass clear shares never rise; clears per participant add up to the mean rounds
@@ -59,8 +60,6 @@ function GATES(){
   const l10 = rrLadder_('10-19'), l20 = rrLadder_('20-39');
   gate('R2 the edit is read for 10-19 only', l10.rounds[2].req === 7 && l10.rounds[2].bundles[1].HC === 99 &&
        l20.rounds[2].req === 10 && !l20.rounds[2].bundles[1].HC);
-  gate('R2 the edited round is no longer as ran; the others are', !rrAsRanRound_(l10, l10.rounds[2]) &&
-       rrAsRanRound_(l10, l10.rounds[3]) && rrAsRanRound_(l20, l20.rounds[2]));
   data['Ri'] = clone(ri0); reset();
 
   // ---- R3 the replay by hand
@@ -124,11 +123,27 @@ function GATES(){
   // ---- R4 / R5 take chances and the reward of a clear
   const SEG = '20-39', PAY = 'PAYER', L2 = rrLadder_(SEG);
   const E1 = rrRoundE_(SEG, PAY, L2, 0), w1 = [0, 0, 0, 0, 0];
-  for (let p = 1; p <= 5; p++){ const pref = ((1 + p) % 5) + 1; for (let s = 1; s <= 5; s++) w1[s - 1] += PL[p - 1] * (s === pref ? 70 : 7.5) / 100; }
-  gate('R4 as-ran round: take chance = SUM P(place) x measured pick share', E1.w.every((x, i) => close(x, w1[i], 1e-9)) &&
-       E1.how === 'measured picks', E1.w.map(x => x.toFixed(4)).join(' ') + '  (' + E1.how + ')');
-  gate('R4 take chances sum to 1', close(E1.w.reduce((a, b) => a + b, 0), 1, 1e-12));
   const val = (b) => micValue_(b), b1 = L2.rounds[0].bundles;
+  // D117 by hand: each place picks from what is left, weight 3^-(rank among the bundles left), enumerated over orders
+  const byHand = (vals) => {
+    const n = vals.length, ord = vals.map((v, s) => s).sort((a, b) => (vals[b] - vals[a]) || (a - b)), w = new Array(n).fill(0);
+    const walk = (left, p, pr) => {
+      if (p >= 5 || !left.length) return;
+      const W = left.reduce((a, x, j) => a + Math.pow(3, -j), 0);
+      left.forEach((s, j) => { const q = pr * Math.pow(3, -j) / W; w[s] += PL[p] * (q / pr) * pr; walk(left.filter(x => x !== s), p + 1, q); });
+    };
+    walk(ord, 0, 1);
+    return w;
+  };
+  const wh = byHand(b1.map(val)); wh.forEach((x, i) => { w1[i] = x; });
+  gate('R4 take chance = SUM P(place) x the 3x pick over the bundles left (enumerated by hand)', E1.w.every((x, i) => close(x, w1[i], 1e-9)) &&
+       /3x the next/.test(E1.how), E1.w.map(x => x.toFixed(4)).join(' ') + '  (' + E1.how + ')');
+  const pk9 = picks.map((r, i) => i ? [r[0], r[1], r[2], r[3], i % 7 ? 1 : 999] : r);
+  data['data_rr_picks'] = { values: pk9, merges: [] }; reset();
+  const E1p = rrRoundE_(SEG, PAY, rrLadder_(SEG), 0);
+  gate('R4 data_rr_picks is not read (changing it moves nothing)', E1p.w.every((x, i) => close(x, E1.w[i], 1e-12)));
+  data['data_rr_picks'] = { values: picks, merges: [] }; reset();
+  gate('R4 take chances sum to 1', close(E1.w.reduce((a, b) => a + b, 0), 1, 1e-12));
   const e1 = {}; b1.forEach((b, s) => { for (const r in b) e1[r] = (e1[r] || 0) + w1[s] * b[r]; });
   gate('R5 reward of a clear = SUM take chance x bundle (round 1)', Object.keys(e1).every(r => close(E1.e[r], e1[r], 1e-9)) &&
        close(E1.value, b1.reduce((a, b, s) => a + w1[s] * val(b), 0), 1e-9), 'value ' + E1.value.toFixed(2));
@@ -137,10 +152,10 @@ function GATES(){
   for (let r = hdr2 + 1; r < V2.length; r++) if (+V2[r][0] === 1 && +V2[r][1] === 4){ V2[r][V2[hdr2].indexOf('Coins')] = 500; break; }
   reset();
   const L2e = rrLadder_(SEG), E1e = rrRoundE_(SEG, PAY, L2e, 0), vals = L2e.rounds[0].bundles.map(val);
-  const ord = vals.map((v, s) => s).sort((a, b) => (vals[b] - vals[a]) || (a - b)), wg = [0, 0, 0, 0, 0];
-  ord.forEach((s, p) => { wg[s] += PL[p]; });
-  gate('R4 edited round: place p takes the p-th most valuable bundle', E1e.how === 'most valuable left (item_vals)' &&
-       E1e.w.every((x, i) => close(x, wg[i], 1e-12)), 'order ' + ord.map(s => s + 1).join(' > '));
+  const ord = vals.map((v, s) => s).sort((a, b) => (vals[b] - vals[a]) || (a - b)), wg = byHand(vals);
+  gate('R4 a bundle made the most valuable takes the most valuable share', ord[0] === 3 &&
+       E1e.w.every((x, i) => close(x, wg[i], 1e-9)) && E1e.w[3] > E1.w[3] + 0.1,
+       'order ' + ord.map(s => s + 1).join(' > ') + ', bundle 4 ' + E1.w[3].toFixed(3) + ' -> ' + E1e.w[3].toFixed(3));
   data['Ri'] = clone(ri0); reset();
 
   // ---- R6 ECOGAINS_RR = the cell by hand
@@ -185,11 +200,20 @@ function GATES(){
   gate('R11 huge slot / round / place values are skipped, not grown into an array', !!r11 && !/error/i.test(String(o11[0][0])) &&
        /rows skipped/.test(String(r11[r11.length - 1])) && close(r11[H.indexOf('VALUE per participant (mean)')], value / W),
        r11 ? String(r11[r11.length - 1]).slice(0, 140) : String(o11[0][0]));
-  const pk0 = picks.slice(0, 1).concat(picks.slice(1).map(r => [r[0], r[1], r[2], r[3] - 1, r[4]]));
-  data['data_rr_picks'] = { values: pk0, merges: [] }; data['data_rr_places'] = { values: places, merges: [] }; reset();
-  const E0 = rrRoundE_(SEG, PAY, rrLadder_(SEG), 0);
-  gate('R11 a 0-based slot column (m_item as logged) is read 1-based', E0.w.every((x, i) => close(x, w1[i], 1e-9)));
   put();
+
+  // ---- R13 (D117) the pick matrix
+  const M = rrPickMatrix_(5, 5);
+  gate('R13 place 1 takes each bundle 3x as often as the next less valuable', M[0].every((x, r) => r === 0 || close(M[0][r - 1] / x, 3, 1e-12)) &&
+       close(M[0][0], 81 / 121, 1e-12), M[0].map(x => (100 * x).toFixed(1) + '%').join(' '));
+  gate('R13 every place takes exactly one bundle; every bundle is taken once (rows and columns sum to 1)',
+       M.every(r => close(r.reduce((a, b) => a + b, 0), 1, 1e-12)) &&
+       [0, 1, 2, 3, 4].every(c => close(M.reduce((a, r) => a + r[c], 0), 1, 1e-12)));
+  const M2 = rrPickMatrix_(2, 3);
+  gate('R13 two bundles, three places: place 2 takes what place 1 left, place 3 gets nothing',
+       close(M2[0][0], 0.75) && close(M2[1][1], 0.75) && M2[2].every(x => x === 0));
+  const note = rrPickNote_(5, 5);
+  gate('R13 the note carries the table', /Place 1\s+66\.9%\s+22\.3%\s+7\.4%\s+2\.5%\s+0\.8%/.test(note) && /3x as often/.test(note), note.split('\n')[6]);
 
   // ---- R12 (D113c) the first real pull: 'n/a' = not played; Sheets turns '9,101' into 9101 -> split back by 'wins'
   const runs2 = runs.concat([['0-9', 'PAYER', 7, 1, 1, 200, 110, 9101, 'n/a', '', 'n/a', 'n/a', 'n/a', 'n/a'],

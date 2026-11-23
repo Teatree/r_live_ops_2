@@ -10,8 +10,9 @@ marked loopbackPoint (cycleRounds), so it never runs out.
 
 User decisions (2026-11-19): one block per segment (0-9, 10-19, 20-39, 40-99, 100+; 250+ reads 100+, as on HH_v2 /
 NS_v2), every block pre-filled with the server ladder; the requirements WILL change (so the sim replays the real
-win sequences on any ladder: data_rr_runs); a finisher's bundle = the measured picks while the round's bundles are
-as they ran, else the most valuable bundle left (item_vals); the event length is an input (EventDuration).
+win sequences on any ladder: data_rr_runs); the event length is an input (EventDuration). Bundle pick (D117,
+2026-11-23): each finisher takes the most valuable bundle left (item_vals) 3x as often as the next, that one 3x the
+one after, etc. - not an input; the probability table is a note on every block's 'Bundle' header.
 
 Layout:
     A1          title
@@ -20,8 +21,8 @@ Layout:
     then        one block per segment: label row (segment in A), header row, one row per (round, bundle)
                 Round | Bundle | Levels Req | Loopback | Coins .. 6-star Dly | ToF_Ticket   (A..Z)
                 Levels Req / Loopback are typed on bundle 1 of each round; bundles 2-5 repeat them (grey formulas)
-    'SIM PART'  bar, then the AS RAN block (the ladder the data was measured on = the server config; the engine
-                uses it to know which rounds still have their measured picks), the server config fields the sim
+    'SIM PART'  bar, then the AS RAN block (the ladder the data was measured on = the server config; the local sim
+                replays it for the 'As ran' columns), the server config fields the sim
                 does not read, and the NOTES (hidden rows)
     AI1         the LOCAL SIM: one row per segment at AI6 and one row per round of the 'Rounds of' segment at AI16,
                 VALUES written by the menu run EcoGainsSim > Fill River Rush local sim (engine/RiverRush.gs, D115)
@@ -38,6 +39,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.formatting.rule import CellIsRule
+from openpyxl.comments import Comment
 from openpyxl.utils import get_column_letter as L
 
 sys.stdout.reconfigure(encoding='utf-8')
@@ -74,6 +76,41 @@ BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 AR = lambda sz=11, **k: Font(name='Arial', size=sz, **k)
 CAL = lambda sz=11, **k: Font(name='Calibri', size=sz, **k)
 WIDTHS = {'A': 24, 'B': 9, 'C': 11, 'D': 10, 'AA': 4, 'AI': 12, 'AJ': 14}
+
+
+PICK_RATIO = 3          # D117: mirrors RR_PICK_RATIO in engine/RiverRush.gs (not a sheet input)
+
+
+def pick_matrix(n, places):
+    """M[p][r]: chance the finisher at place p+1 takes the (r+1)-th most valuable of n bundles (rrPickMatrix_)."""
+    out = [[0.0] * n for _ in range(places)]
+    st = {(1 << n) - 1: 1.0} if n else {}
+    for p in range(places):
+        nx = {}
+        for mk, pr in st.items():
+            rem = [r for r in range(n) if mk & (1 << r)]
+            W = sum(PICK_RATIO ** -j for j in range(len(rem)))
+            for j, x in enumerate(rem):
+                q = pr * PICK_RATIO ** -j / W
+                out[p][x] += q
+                k = mk & ~(1 << x)
+                nx[k] = nx.get(k, 0) + q
+        st = nx
+    return out
+
+
+def pick_note(n, places):
+    """Same text as rrPickNote_ (the menu run rewrites it on the live sheet)."""
+    M = pick_matrix(n, places)
+    lines = ['Bundle choice (D117): each finisher picks from the bundles still left and takes the most valuable one',
+             f'(item_vals row 3) {PICK_RATIO}x as often as the next most valuable, that one {PICK_RATIO}x as often as '
+             'the one after, etc.', '',
+             f'Chance by finishing place (rows) of taking the k-th most valuable of the {n} bundles (columns):', '',
+             ' ' * 8 + ''.join(f'#{r + 1}'.rjust(7) for r in range(n))]
+    for p, row in enumerate(M):
+        lines.append(f'Place {p + 1}'.rjust(8) + ''.join(f'{100 * x:.1f}%'.rjust(7) for x in row))
+    lines += ['', '#1 = the most valuable bundle. Equal values: the lower bundle number counts as more valuable.']
+    return '\n'.join(lines)
 
 
 def ladder_from(cfg):
@@ -129,6 +166,8 @@ def main():
         for c, h in enumerate(COLS, 1):
             y = ws.cell(r0 + 1, c, h); y.font = AR(bold=True); y.fill = fill(F_HDR); y.border = BORDER
             y.alignment = Alignment(horizontal='center', wrap_text=True)
+            if h == 'Bundle':
+                y.comment = Comment(pick_note(nb, 5), 'EcoGainsSim', width=520, height=260)
         r = r0 + 2
         for k, rd in enumerate(lad, 1):
             first = r
@@ -179,9 +218,8 @@ def main():
     # ---- SIM PART: the as-ran ladder, the server fields, the notes ------------------------------------
     r += 1
     bar(r, 'SIM PART')
-    ws.cell(r + 1, 1, 'AS RAN: the server config the data was measured on. A round whose bundles all equal these '
-                      'keeps its measured picks; an edited round gives each finisher the most valuable bundle left '
-                      '(item_vals). Do not edit.').font = AR(9, color=GREY)
+    ws.cell(r + 1, 1, 'AS RAN: the server config the data was measured on (the local sim replays it for its '
+                      '"As ran" columns). Do not edit.').font = AR(9, color=GREY)
     ar0 = r + 3
     ar_last = block(ar0, ASRAN)
     r = ar_last + 3
@@ -201,7 +239,8 @@ def main():
         '(no checkpoint inside a round); rounds already cleared stay cleared. Progress carries over from one day to the '
         'next.',
         'Places: the order in which the five players of a round reach the last stone (real players and bots). The 1st '
-        'picks any bundle, the 2nd one of the four left, and so on; the sheet\'s bundle order is not a ranking.',
+        'picks any bundle, the 2nd one of the four left, and so on; the sheet\'s bundle order is not a ranking. Each '
+        'finisher takes the most valuable bundle left (item_vals) 3x as often as the next (table: the note on Bundle).',
         'Rounds per player = the real win sequences of the measured instances (data_rr_runs) replayed on this ladder, '
         'day by day, for EventDuration days. The play is held as it was: a ladder edit does not change how much people '
         'play. A shorter event = the first EventDuration days of a measured one.',
