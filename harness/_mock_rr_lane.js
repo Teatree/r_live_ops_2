@@ -205,7 +205,7 @@ function GATES(){
     segT.forEach((row, i) => row.forEach((x, j) => { const y = at('Ri', 6 + i, 35 + j);
       if (typeof x === 'number' ? !close(+y, x, 1e-12) : String(y) !== String(x)) same = false; }));
     gate('L13 the fill writes the segment table at AI6 off the input cells (NONPAYER, p75)', same && at('Ri', 6, 35) === 'Segment' &&
-         /p75/.test(String(at('Ri', 6, 42))), msg);
+         segT[0].some((h, j) => /p75/.test(String(h)) && String(at('Ri', 6, 35 + j)) === String(h)), msg);
     let rb = -1; for (let r = 1; r <= data['Ri'].values.length; r++) if (/^Rounds of the segment/.test(String(at('Ri', r, 35)))){ rb = r; break; }
     let sameR = rb > 0;
     rndT.forEach((row, i) => row.forEach((x, j) => { const y = at('Ri', rb + 1 + i, 35 + j);

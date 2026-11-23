@@ -254,18 +254,16 @@ def main():
         hidden_note(r + i, t, bold=(i == 0), color='FF000000' if i == 0 else GREY)
 
     # ---- local sim (AI..): engine/RiverRush.gs ---------------------------------------------------------
-    SH = ['Segment', 'Ladder (block)', 'Rounds in the ladder', 'Levels to finish the first pass', 'Levels per loop',
-          'Participation (share of active)', 'Participants replayed', 'Levels played (pct)', 'Rounds completed (pct)',
-          'Rounds completed (mean)', 'Loop rounds (mean)', 'As ran: replay (pct)', 'As ran: measured (pct)',
-          'Coins (mean)', 'SPT (mean)', 'SPT x2 minutes (mean)', 'Boosters (mean)', 'Unlimited minutes (mean)',
-          'VALUE per participant (mean)', 'VALUE per participant (pct)', 'VALUE per player online', 'Status']
-    SNF = [None, None, '0', '#,##0', '#,##0', '0.00%', '#,##0', '#,##0', '0.0', '0.00', '0.00', '0.0', '0.0',
-           '0.0', '0.0', '0.0', '0.00', '0.0', '0.0', '0.0', '0.0', None]
+    SH = ['Segment', 'Ladder (block)', 'Levels to finish the first pass', 'Participation (share of active)',
+          'Levels played (pct)', 'Rounds completed (pct)', 'Rounds completed (mean)', 'Loop rounds (mean)',
+          'Coins (mean)', 'SPT (mean)', 'VALUE per participant (mean)', 'VALUE per participant (pct)',
+          'VALUE per player online', 'Status']                 # D118: ten columns removed (user)
+    SNF = [None, None, '#,##0', '0.00%', '#,##0', '0.0', '0.00', '0.00', '0.0', '0.0', '0.0', '0.0', '0.0', None]
     RH = ['Round', 'Levels Req', 'Loopback', 'Share of participants who clear it', 'Clears per participant (mean)',
           'Place 1', 'Place 2', 'Place 3', 'Place 4', 'Place 5', 'Bundle chosen by', 'Takes bundle 1', 'Takes bundle 2',
-          'Takes bundle 3', 'Takes bundle 4', 'Takes bundle 5', 'Value per clear', 'Coins per clear', 'SPT per clear']
+          'Takes bundle 3', 'Takes bundle 4', 'Takes bundle 5', 'Value per clear', 'Coins per clear']
     RNF = ['0', '0', '0', '0.00%', '0.00', '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', None,
-           '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '0.0', '0.0', '0.0']
+           '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '0.0', '0.0']
     nseg = 7
     c1 = LS + len(SH) - 1
     bar(1, 'Player Progress (bottom-up) - SIMULATED', LS, c1)

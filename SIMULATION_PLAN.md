@@ -78,6 +78,7 @@ landed in `data_gains`; BB and Flash Race config fixes persist; calendars unchan
 | D115 | River Rush local sim as a menu run; Ri_v2 = the redesign's config (2026-11-23, user) | ✅ `ECOGAINS_RR` / `ECOGAINS_RR_ROUNDS` removed (they re-ran on every recalc). Menu Fill River Rush local sim writes both tables as values + formatting on Ri and Ri_v2 (inputs AJ2:AJ4, tables AI6 / AI16, stamp). When Ri_v2 carries a block: redesign side reads it, current side Ri; no AS RAN on Ri_v2 -> Ri's. V2Diff stops at a value-written local sim's bar. Gates: harness/_mock_rr_lane.js L13-L16. |
 | D116 | Precompute calendars refreshes the cal_new 'Summary of old vs new' block (2026-11-23) | ✅ the block holds values written by Fill all sims, so a Precompute alone left the old counts (River Rush 0 / 0 on (9)); precomputeCalendars now calls calSummaryRefresh_ (CalStats.gs). Gate: _mock_rr_lane.js L17. |
 | D117 | River Rush bundle picks: most valuable left wins 3x as often as the next (2026-11-23) | ✅ measured picks removed (data_rr_picks not read); weight 3^-(rank among the bundles left), exact over depletion (rrPickMatrix_); table as a note on the Ri Bundle headers + 'Bundle chosen by'. 40-99 NONPAYER coins 14.5 -> 3.8, VALUE 162 -> 188 on (9). Gates: _mock_rr.js R4/R13, _mock_rr_lane.js L18. |
+| D118 | River Rush local sim trimmed (2026-11-23) | ✅ segment table 22 -> 14 columns, rounds table drops SPT per clear; 'Bundle chosen by' lists the item_vals order the 3x rule ranks; fill stamp names RRX_BUILD. |
 
 ## 1. SHARED MACHINERY
 

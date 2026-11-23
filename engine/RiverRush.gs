@@ -32,7 +32,7 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D117  2026-11-23';
+var RRX_BUILD = 'RiverRush.gs D118  2026-11-23';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 // D115: Ri is the current config, Ri_v2 (when the workbook has one) the redesign's - the base / _v2 rule of every other
 // source. RR_SHEET is the sheet being read right now (rrOn_ switches it); every config memo is keyed by it.
@@ -373,6 +373,13 @@ function rrPickMatrix_(n, places){
   }
   return (_rrCache[key] = out);
 }
+/** D118: a round's bundles in the order the pick rule ranks them, with their item_vals value -
+ *  'item_vals, 3x rule: 5 (122) > 3 (67) > 4 (67) > 1 (30) > 2 (6)'. */
+function rrOrderText_(R){
+  var vals = R.bundles.map(function(b){ return micValue_(b); });
+  return 'item_vals, ' + RR_PICK_RATIO + 'x rule: ' + rrValueOrder_(vals).map(function(s){
+    return (s + 1) + ' (' + Math.round(vals[s]) + ')'; }).join(' > ');
+}
 /** The note text: the pick probabilities by place, for n bundles. */
 function rrPickNote_(n, places){
   n = n || RR_PLACES_N; places = places || RR_PLACES_N;
@@ -421,7 +428,7 @@ function rrCell_(seg, payer, D, cycle, pct, ds){
   });
   var out = { groups: groups, miss: miss, W: 0 };
   if (!RN){ out.status = 'waiting for ' + RR_RUNS + ' (PROMPT_rr_data.md)'; return out; }
-  var A = rrAsRan_(), clr = [], asr = [], val = [], loops = 0, e = {}, noPlace = 0, W = 0, last = RN.days;
+  var clr = [], val = [], loops = 0, e = {}, noPlace = 0, W = 0, last = RN.days;
   groups.forEach(function(g){
     var n = g.lad.rounds.length, E = g.lad.rounds.map(function(R, i){ return rrRoundE_(g.seg, py, g.lad, i); });
     g.rows.forEach(function(rec){
@@ -434,7 +441,6 @@ function rrCell_(seg, payer, D, cycle, pct, ds){
       });
       clr.push([seq.length, rec.w]); val.push([v, rec.w]);
       loops += rec.w * Math.max(0, seq.length - n);
-      if (A) asr.push([rrReplay_(rec, A, D, cycle, last).length, rec.w]);
       W += rec.w;
     });
   });
@@ -443,7 +449,7 @@ function rrCell_(seg, payer, D, cycle, pct, ds){
   for (var r in e) e[r] /= W;
   out.e = e; out.loops = loops / W;
   out.clrMean = clr.reduce(function(a, x){ return a + x[0] * x[1]; }, 0) / W;
-  out.clrQ = rrQuant_(clr, pct.q); out.asrQ = asr.length ? rrQuant_(asr, pct.q) : null;
+  out.clrQ = rrQuant_(clr, pct.q);
   out.valMean = val.reduce(function(a, x){ return a + x[0] * x[1]; }, 0) / W; out.valQ = rrQuant_(val, pct.q);
   out.status = noPlace ? 'no ' + RR_PLACES + ' rows: clears priced at 0' : '';
   return out;
@@ -473,11 +479,11 @@ function rrLocalTable_(payer, percentile){
     var ds = Context.get().ds, py = rrPay_(payer || 'NONPAYER'), pct = rrPct_(percentile);
     var cfg = rrCfg_(), D = rrDays4_(), RN = rrRuns_();
     var P = pct.key;
-    var out = [['Segment', 'Ladder (block)', 'Rounds in the ladder', 'Levels to finish the first pass', 'Levels per loop',
-                'Participation (share of active)', 'Participants replayed', 'Levels played (' + P + ')',
-                'Rounds completed (' + P + ')', 'Rounds completed (mean)', 'Loop rounds (mean)', 'As ran: replay (' + P + ')',
-                'As ran: measured (' + P + ')', 'Coins (mean)', 'SPT (mean)', 'SPT x2 minutes (mean)', 'Boosters (mean)',
-                'Unlimited minutes (mean)', 'VALUE per participant (mean)', 'VALUE per participant (' + P + ')',
+    // D118 (user): no ladder size / loop levels / participants replayed / as-ran / SPTx2 / boosters / Unlimited columns
+    var out = [['Segment', 'Ladder (block)', 'Levels to finish the first pass',
+                'Participation (share of active)', 'Levels played (' + P + ')',
+                'Rounds completed (' + P + ')', 'Rounds completed (mean)', 'Loop rounds (mean)',
+                'Coins (mean)', 'SPT (mean)', 'VALUE per participant (mean)', 'VALUE per participant (' + P + ')',
                 'VALUE per player online', 'Status']];
     if (!Object.keys(rrBlocks_()).length) return [['No River Rush block on ' + RR_SHEET + ' (a segment label in column A over a Round / Bundle / Levels Req header).']];
     var segs = segMembers_(ds).concat(ds.segs().indexOf(SEG_ALL) >= 0 ? [SEG_ALL] : []);
@@ -490,12 +496,9 @@ function rrLocalTable_(payer, percentile){
       if (RN && D > RN.days) st = (st ? st + '; ' : '') + 'days ' + (RN.days + 1) + '-' + D + ' repeat day ' + RN.days + ' play (the data carries ' + RN.days + ' days)';
       var sk = rrSkipNote_(); if (sk) st = (st ? st + '; ' : '') + sk;
       out.push([segLabel_(sg, ds), isAll ? 'each segment\'s own' : (lad ? lad.label : 'none'),
-                lad ? lad.rounds.length : '', lad ? lv.first : '', lad ? lv.loop : '',
-                blank(part), has ? c.W : '', blank(rrDayVal_(sg, py, D, 'levels_cum_' + P)),
-                has ? c.clrQ : '', has ? c.clrMean : '', has ? c.loops : '', has ? blank(c.asrQ) : '',
-                blank(rrDayVal_(sg, py, D, 'rounds_cum_' + P)),
-                has ? num(c.e['HC']) : '', has ? num(c.e['SPT']) : '', has ? num(c.e['SPTx2']) : '',
-                has ? rrSum_(c.e, RR_BOOSTERS) : '', has ? rrSum_(c.e, RR_UNLIMITED) : '',
+                lad ? lv.first : '', blank(part), blank(rrDayVal_(sg, py, D, 'levels_cum_' + P)),
+                has ? c.clrQ : '', has ? c.clrMean : '', has ? c.loops : '',
+                has ? num(c.e['HC']) : '', has ? num(c.e['SPT']) : '',
                 has ? c.valMean : '', has ? c.valQ : '', (has && part != null) ? c.valMean * part : '', st]);
     });
     return out;
@@ -521,14 +524,14 @@ function rrRoundsTable_(payer, segment){
     });
     var out = [['Round', 'Levels Req', 'Loopback', 'Share of participants who clear it', 'Clears per participant (mean)',
                 'Place 1', 'Place 2', 'Place 3', 'Place 4', 'Place 5', 'Bundle chosen by', 'Takes bundle 1', 'Takes bundle 2',
-                'Takes bundle 3', 'Takes bundle 4', 'Takes bundle 5', 'Value per clear', 'Coins per clear', 'SPT per clear']];
+                'Takes bundle 3', 'Takes bundle 4', 'Takes bundle 5', 'Value per clear', 'Coins per clear']];
     lad.rounds.forEach(function(R, i){
       var E = rrRoundE_(sg, py, lad, i), pl = [], tk = [];
       for (var p = 0; p < RR_PLACES_N; p++) pl.push(E && E.place[p] != null ? E.place[p] : '');
       for (var s = 0; s < RR_PLACES_N; s++) tk.push(E && E.w[s] != null ? E.w[s] : '');
       out.push([R.k, R.req, R.loop, (W > 0) ? once[i] / W : '', (W > 0) ? times[i] / W : ''].concat(pl)
-               .concat([E ? E.how + ' (places: ' + E.src + ')' : 'no ' + RR_PLACES + ' rows']).concat(tk)
-               .concat([E ? E.value : '', E ? num(E.e['HC']) : '', E ? num(E.e['SPT']) : '']));
+               .concat([E ? rrOrderText_(R) + ' | places: ' + E.src : 'no ' + RR_PLACES + ' rows']).concat(tk)
+               .concat([E ? E.value : '', E ? num(E.e['HC']) : '']));
     });
     if (!RN) out.push(['Waiting for ' + RR_RUNS + ' (PROMPT_rr_data.md): the clear shares fill in when it lands.']);
     var w = out.reduce(function(a, r){ return Math.max(a, r.length); }, 0);
@@ -827,10 +830,9 @@ function rrPbpOn_(seg, payer, k, plays, sampled, luck, rng){
 var RR_LS_BAR = 'Player Progress (bottom-up)', RR_LS_ROUNDS_BAR = 'Rounds of the segment';
 var RR_LS_DEFAULT = { barRow: 1, col: 35 };             // AI1 (the Ri builder's layout)
 // number formats by column, in the tables' own column order; '@' = text (a '10-19' would otherwise read as a date)
-var RR_LS_SEG_NF = ['@', '@', '0', '#,##0', '#,##0', '0.00%', '#,##0', '#,##0', '0.0', '0.00', '0.00', '0.0', '0.0',
-                    '0.0', '0.0', '0.0', '0.00', '0.0', '0.0', '0.0', '0.0', '@'];
+var RR_LS_SEG_NF = ['@', '@', '#,##0', '0.00%', '#,##0', '0.0', '0.00', '0.00', '0.0', '0.0', '0.0', '0.0', '0.0', '@'];
 var RR_LS_RND_NF = ['0', '0', '0', '0.00%', '0.00', '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '@',
-                    '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '0.0', '0.0', '0.0'];
+                    '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '0.0', '0.0'];
 var RR_LS_HDR_BG = '#D9D9D9', RR_LS_DATA_BG = '#EFEFEF', RR_LS_ZEBRA_BG = '#F7F7F7', RR_LS_BAR_BG = '#000000';
 
 /** MENU: EcoGainsSim > Fill River Rush local sim. */
@@ -842,7 +844,7 @@ function fillRiverRushLocalSim(){
     if (!sh){ if (name === RR_BASE_SHEET) lines.push(name + ': no such sheet'); return; }
     lines.push(rrOn_(name, function(){ return rrFillOne_(sh, name); }));
   });
-  var msg = 'River Rush local sim - ' + lines.join(' | ');
+  var msg = 'River Rush local sim (' + RRX_BUILD + ') - ' + lines.join(' | ');
   try { ss.toast(msg, 'EcoGainsSim', 10); } catch (e){}
   Logger.log(msg);
   return msg;
@@ -956,7 +958,7 @@ function rrFillOne_(sh, name){
   // the stamp: on the 'Rounds of' input row, right of the inputs
   var stampRow = (L.inp['rounds of'] ? L.inp['rounds of'].r : L.bar.r + 3) + 1;
   var st = sh.getRange(stampRow, c0 + 4);
-  st.setValue('Filled ' + stampNow_() + ' (' + payer + ', ' + pct + ', rounds of ' + seg + '). Values: re-run EcoGainsSim > ' +
+  st.setValue('Filled ' + stampNow_() + ' by ' + RRX_BUILD + ' (' + payer + ', ' + pct + ', rounds of ' + seg + '). Values: re-run EcoGainsSim > ' +
               'Fill River Rush local sim after editing a ladder, these inputs or a data_rr_* pull.');
   st.setFontSize(9); st.setFontColor('#808080'); st.setFontFamily('Arial');
   var nNotes = rrSetPickNotes_(sh, v, rndT, rb + 2, c0 + 1);

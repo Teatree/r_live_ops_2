@@ -173,10 +173,11 @@ function GATES(){
   gate('R6 VALUE per participant (mean) and coins by hand', close(col('VALUE per participant (mean)'), value / W) &&
        close(col('Coins (mean)'), coins / W), (value / W).toFixed(2) + ' value, ' + (coins / W).toFixed(2) + ' coins');
   gate('R6 VALUE per player online = mean x participation', close(col('VALUE per player online'), value / W * col('Participation (share of active)')));
-  gate('R6 the as-ran replay = the replay while the block is the server ladder', col('As ran: replay (p50)') === col('Rounds completed (p50)'));
-  gate('R6 measured columns read data_rr_days at day 7', col('As ran: measured (p50)') === 999 && col('Levels played (p50)') === 70);
-  gate('R6 ladder facts: 15 rounds, 185 levels first pass, 87 per loop',
-       col('Rounds in the ladder') === 15 && col('Levels to finish the first pass') === 185 && col('Levels per loop') === 87);
+  gate('R6 levels played reads data_rr_days at day 7', col('Levels played (p50)') === 70);
+  gate('R6 ladder facts: 185 levels first pass', col('Levels to finish the first pass') === 185);
+  const gone = ['Rounds in the ladder', 'Levels per loop', 'Participants replayed', 'As ran: replay (p50)', 'As ran: measured (p50)',
+                'SPT x2 minutes (mean)', 'Boosters (mean)', 'Unlimited minutes (mean)'];
+  gate('R6 (D118) the removed columns are gone, 14 columns left', gone.every(n => H.indexOf(n) < 0) && H.length === 14, H.join(' | '));
 
   // ---- R7 rounds table
   const rt = rrRoundsTable_(PAY, SEG, 0), rh = rt[0], rr = rt.slice(1).filter(r => typeof r[0] === 'number');
@@ -184,13 +185,24 @@ function GATES(){
   gate('R7 one row per round', rr.length === 15);
   gate('R7 first-pass clear shares never rise', sh.slice(0, 15).every((x, i) => i === 0 || x <= sh[i - 1] + 1e-12), sh.map(x => x.toFixed(2)).join(' '));
   gate('R7 clears per participant add up to the mean rounds', close(rr.reduce((a, r) => a + r[rh.indexOf('Clears per participant (mean)')], 0), clears / W));
+  gate('R7 (D118) no SPT per clear column', rh.indexOf('SPT per clear') < 0 && rh.length === 18);
+  const ob = rr.map((r, i) => { const v = L3.rounds[i].bundles.map(b => micValue_(b)), o = rrValueOrder_(v);
+    return String(r[rh.indexOf('Bundle chosen by')]).indexOf('3x rule: ' + o.map(x => (x + 1) + ' (' + Math.round(v[x]) + ')').join(' > ')) >= 0; });
+  gate('R7 (D118) Bundle chosen by lists the bundles in item_vals order, never measured picks',
+       ob.every(x => x) && rr.every(r => !/measured/.test(String(r[rh.indexOf('Bundle chosen by')]))), String(rr[0][rh.indexOf('Bundle chosen by')]));
+  gate('R7 (D118) the most valuable bundle of round 1 is the one taken most often (5 places, 5 bundles)', (() => {
+    const v = L3.rounds[0].bundles.map(b => micValue_(b)), o = rrValueOrder_(v), tk = [1, 2, 3, 4, 5].map(k => rr[0][rh.indexOf('Takes bundle ' + k)]);
+    return v.length < 5 || tk[o[0]] === Math.max(...tk) || tk.every(x => close(x, 0.2, 1e-9)); })());
 
   // ---- R8 250+ and ALL
   const r250 = out.find(r => String(r[0]) === '250+'), rAll = out.find(r => String(r[0]) === 'ALL');
-  gate('R8 250+ plays the 100+ block', r250 && r250[1] === '100+' && r250[H.indexOf('Participants replayed')] === N);
-  const memW = SEGS.reduce((a, s) => a + rrRuns_().cells[s][PAY].length, 0);
-  gate('R8 ALL pools the member segments', !rAll || rAll[H.indexOf('Participants replayed')] === memW,
-       rAll ? rAll[H.indexOf('Participants replayed')] + ' of ' + memW : 'no ALL in this dump');
+  gate('R8 250+ plays the 100+ block', r250 && r250[1] === '100+' && r250[H.indexOf('Levels to finish the first pass')] === 185);
+  const iM = H.indexOf('Rounds completed (mean)');
+  let aW = 0, aS = 0;
+  SEGS.forEach(s => { const r = out.find(x => segCanon_(String(x[0])) === s), w = rrRuns_().cells[s][PAY].reduce((a, x) => a + x.w, 0);
+    if (r && typeof r[iM] === 'number'){ aW += w; aS += w * r[iM]; } });
+  gate('R8 ALL pools the member segments (rounds mean = the members weighted by participants)', !rAll || close(rAll[iM], aS / aW),
+       rAll ? rAll[iM] + ' vs ' + (aS / aW) : 'no ALL in this dump');
 
   // ---- R11 (D113b) an index column holding an id / epoch value must not take the local sim down
   const pk2 = picks.concat([['ALL', 1, 1, 1793664000000, 3], ['ALL', 3e9, 1, 1, 2]]);
@@ -228,7 +240,7 @@ function GATES(){
   // ---- R9 no pull
   ['data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks'].forEach(k => delete data[k]); reset();
   const o0 = rrLocalTable_('NONPAYER', 'p50', 0), r0 = o0.find(r => String(r[0]) === '0-9');
-  gate('R9 no pull: the ladder columns and a waiting status', r0 && r0[2] === 15 && /waiting for data_rr_runs/.test(r0[r0.length - 1]) &&
+  gate('R9 no pull: the ladder columns and a waiting status', r0 && r0[2] === 185 && /waiting for data_rr_runs/.test(r0[r0.length - 1]) &&
        !o0.some(r => /error/i.test(String(r[0]))), r0 ? r0[r0.length - 1] : '');
   const t0 = rrRoundsTable_('NONPAYER', '0-9', 0);
   gate('R9 no pull: the rounds table lists the ladder and says what it waits for', t0.length >= 16 && /Waiting for data_rr_runs/.test(String(t0[t0.length - 1][0])));
