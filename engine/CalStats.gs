@@ -76,3 +76,38 @@ function calstatsCount_(list){
   list.forEach(function(x){ days += ((x && x.days) || []).length; });
   return { inst: list.length, days: days };
 }
+
+// ---- D116 (2026-11-23): Precompute calendars refreshes the summary block too ------------------------------
+// The 'Summary of old vs new' block on cal_new holds VALUES (Fill all sims writes ECOGAINS_CAL_COUNTS there by
+// label, D65/D68), so a calendar edit + Precompute left it showing the previous calendar until the next full fill
+// (River Rush read 0 -> 0 on LiveOpsCal_NS_HH_segs (9) after it was added). precomputeCalendars now calls this:
+// the same counts, written row by row onto the rows whose 'source' label is a category, from the first
+// 'instances' column (7 columns: old inst | old days | . | new inst | new days | . | diff). A row holding a
+// formula, or a label the engine does not know, is left alone. Returns a one-line note.
+function calSummaryRefresh_(){
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('cal_new');
+  if (!sh) return 'no cal_new sheet';
+  var v = sh.getDataRange().getValues(), hr = -1, inst = -1, src = -1;
+  for (var r = 0; r < v.length && hr < 0; r++){
+    var i0 = -1, s0 = -1;
+    for (var c = 0; c < (v[r] || []).length; c++){
+      var t = String(v[r][c] == null ? '' : v[r][c]).trim().toLowerCase();
+      if (t === 'instances' && i0 < 0) i0 = c;
+      if (t === 'source' && s0 < 0) s0 = c;
+    }
+    if (i0 >= 0 && s0 >= 0){ hr = r; inst = i0; src = s0; }
+  }
+  if (hr < 0) return "cal_new has no 'source | instances | event-days' summary";
+  var counts = ECOGAINS_CAL_COUNTS(), at = {};
+  CATEGORY_ORDER.forEach(function(cat, i){ at[cat] = counts[i]; });
+  var f = sh.getRange(hr + 2, inst + 1, Math.max(1, v.length - hr - 1), 7).getFormulas(), n = 0;
+  for (var q = hr + 1; q < v.length; q++){
+    var lab = String((v[q] || [])[src] == null ? '' : v[q][src]).trim();
+    if (!lab) break;                                             // the block ends at the first blank label
+    var row = at[lab];
+    if (!row || (f[q - hr - 1] || []).some(function(x){ return String(x == null ? '' : x).charAt(0) === '='; })) continue;
+    sh.getRange(q + 1, inst + 1, 1, 7).setValues([row]);
+    n++;
+  }
+  return 'cal_new summary: ' + n + ' sources refreshed';
+}

@@ -236,6 +236,27 @@ function GATES(){
     delete data['Ri_v2']; data['Ri'] = clone(riSnap); reset();
   }
 
+  // ---- L17 (D116) Precompute calendars refreshes the cal_new summary block (it holds values)
+  {
+    const cn = data['cal_new'].values, snapCn = clone(data['cal_new']);
+    let hr = -1, src = -1, ins = -1;
+    cn.forEach((r, i) => { if (hr < 0 && r.some(x => String(x).trim() === 'source') && r.some(x => String(x).trim() === 'instances')){
+      hr = i; src = r.findIndex(x => String(x).trim() === 'source'); ins = r.findIndex(x => String(x).trim() === 'instances'); } });
+    const rrRow = cn.findIndex((r, i) => i > hr && String(r[src]).trim() === CAT);
+    for (let c = ins; c < ins + 7; c++) cn[rrRow][c] = 0;                       // what (9) showed
+    reset();
+    const note = calSummaryRefresh_();
+    const got = cn[rrRow].slice(ins, ins + 7);
+    gate('L17 the cal_new summary refresh writes River Rush 0 -> ' + nIn + ' instances, "new"', got[0] === 0 && got[3] === nIn && got[4] === nIn && got[6] === 'new',
+         JSON.stringify(got) + ' / ' + note);
+    const redRow = cn.findIndex((r, i) => i > hr && String(r[src]).trim() === 'Red Challenge');
+    gate('L17 every other source row equals the engine counts', JSON.stringify(cn[redRow].slice(ins, ins + 7)) ===
+         JSON.stringify(ECOGAINS_CAL_COUNTS()[CATEGORY_ORDER.indexOf('Red Challenge')]));
+    gate('L17 precomputeCalendars calls it after writing cal_parsed', /calSummaryRefresh_\(\)/.test(precomputeCalendars.toString()) &&
+         precomputeCalendars.toString().indexOf('calSummaryRefresh_') > precomputeCalendars.toString().indexOf('setValues(rows)'));
+    data['cal_new'] = snapCn; reset();
+  }
+
   // ---- L9 the switch
   RR_LANE_ON = false; reset();
   const c9 = Context.get();

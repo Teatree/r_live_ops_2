@@ -8098,6 +8098,15 @@ function precomputeCalendars(){
   sh.clearContents();
   sh.getRange(1, 1, rows.length, 4).setValues(rows);
   try { sh.hideSheet(); } catch(e){}
+  // D116: the cal_new summary block holds values - recount it on the calendars just parsed (CalStats.gs)
+  delete _sheetValsCache[CAL_PARSED_SHEET];
+  Context.reset();
+  var sumNote = '';
+  if (typeof calSummaryRefresh_ === 'function'){
+    try { sumNote = calSummaryRefresh_(); } catch (e){ sumNote = 'cal_new summary not refreshed: ' + e.message; }
+  }
+  Logger.log('Precompute calendars: ' + (rows.length - 1) + ' instances parsed. ' + sumNote);
+  try { ss.toast((rows.length - 1) + ' instances parsed. ' + sumNote, 'Precompute calendars', 8); } catch (e){}
   if (AUTO_REFRESH) refreshSims_();   // merge edits don't fire onEdit — refresh here instead
 }
 function clearCalendarPrecompute(){
