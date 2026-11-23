@@ -103,6 +103,9 @@ function markV2ConfigDiffs(){
     var brange = bs.getDataRange();                       // OLD sheet's used extent
     var cols = Math.min(brange.getNumColumns(), vs.getMaxColumns());
     var bv = brange.getValues(), bf = brange.getFormulas();
+    // D115: a local sim written as VALUES (the River Rush one) is not a config edit - compare left of its bar only
+    var simC = v2diffValueSimCol_(bv);
+    if (simC != null && simC < cols) cols = simC;
     // D106: the _v2 sheet may be LONGER than its base (a segment block with more rounds), so its own used
     // rows are read too; a sheet of the same shape reads exactly the rows it always did
     var vLast = vs.getLastRow ? vs.getLastRow() : brange.getNumRows();
@@ -234,4 +237,15 @@ function v2diffNorm_(x){
   if (typeof x === 'number') return x;
   if (Object.prototype.toString.call(x) === '[object Date]') return x.getTime();
   return String(x).trim();
+}
+
+// D115: the first column of a value-written local sim on a config sheet (its bar text in the first rows), or null.
+var V2DIFF_VALUE_SIM_BARS = ['Player Progress (bottom-up)'];
+function v2diffValueSimCol_(v){
+  for (var r = 0; r < Math.min(3, v.length); r++)
+    for (var c = 1; c < (v[r] || []).length; c++){
+      var t = String(v[r][c] == null ? '' : v[r][c]);
+      if (V2DIFF_VALUE_SIM_BARS.some(function(b){ return t.indexOf(b) === 0; })) return c;
+    }
+  return null;
 }

@@ -7,8 +7,10 @@
  * per-round reward; today it feeds the Ri local sim. The calendar lane (cal_new instances x reach, the change
  * summary, the card sim's rungs) will call the same functions - see SIMULATION_PLAN.md D113.
  *
- *   =ECOGAINS_RR(payer, percentile, sim_refresh!$A$1)          one row per segment: ladder, progress, payout
- *   =ECOGAINS_RR_ROUNDS(payer, segment, sim_refresh!$A$1)      one row per round of that segment's ladder
+ *   menu EcoGainsSim > Fill River Rush local sim (D115, 2026-11-23): writes VALUES (and the formatting) at AI6 (one
+ *   row per segment) and AI16 (one row per round of the 'Rounds of' segment) on Ri, and on Ri_v2 when it exists, off
+ *   the Payer / Percentile / Rounds of cells at AJ2:AJ4. It replaced the ECOGAINS_RR / ECOGAINS_RR_ROUNDS custom
+ *   functions, which re-ran on every recalculation (the user: 'it keeps regenerating').
  *
  * The event (design_pdfs/River Rush.md): a round needs 'Levels Req' WINS IN A ROW; a lost level sends the player
  * back to the start of the same round (no checkpoint inside a round, rounds already cleared stay cleared); after the
@@ -30,8 +32,26 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D114  2026-11-23';
+var RRX_BUILD = 'RiverRush.gs D115  2026-11-23';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
+// D115: Ri is the current config, Ri_v2 (when the workbook has one) the redesign's - the base / _v2 rule of every other
+// source. RR_SHEET is the sheet being read right now (rrOn_ switches it); every config memo is keyed by it.
+var RR_BASE_SHEET = 'Ri', RR_V2_SHEET = 'Ri_v2';
+/** Run fn with RR_SHEET = name, then put it back. */
+function rrOn_(name, fn){
+  var prev = RR_SHEET;
+  RR_SHEET = name;
+  try { return fn(); } finally { RR_SHEET = prev; }
+}
+/** The sheet a side reads: Ri on the current side, Ri_v2 on the redesign side when it carries a block, else Ri. */
+function rrSideSheet_(base){
+  if (base) return RR_BASE_SHEET;
+  var k = 'hasV2';
+  if (_rrCache[k] === undefined)
+    _rrCache[k] = rrOn_(RR_V2_SHEET, function(){
+      return Object.keys(rrBlocks_()).some(function(l){ return l !== RR_ASRAN_LABEL; }); });
+  return _rrCache[k] ? RR_V2_SHEET : RR_BASE_SHEET;
+}
 var RR_LBL_DUR = 'EventDuration', RR_LBL_CYCLE = 'cycleRounds', RR_LBL_PART = 'Participation override (all segments)';
 var RR_RUNS = 'data_rr_runs', RR_DAYS = 'data_rr_days', RR_PLACES = 'data_rr_places', RR_PICKS = 'data_rr_picks';
 var RR_MIN_FINISHES = 30;          // a place distribution on fewer round finishes reads the next, wider pool
@@ -65,7 +85,8 @@ function rrReset_(){ _rrCache = {}; _rrSkips = {}; }
  *  number. A round's requirement is the first non-zero Levels Req among its rows (bundle 1 holds it, the other rows
  *  repeat it); a round with Levels Req 0 is not part of the ladder. */
 function rrBlocks_(){
-  if (_rrCache.blocks) return _rrCache.blocks;
+  var bk = 'blocks|' + RR_SHEET;
+  if (_rrCache[bk]) return _rrCache[bk];
   var v = sheetVals_(RR_SHEET) || [], out = {};
   for (var r = 0; r + 1 < v.length; r++){
     var lab = String((v[r] || [])[0] == null ? '' : v[r][0]).trim();
@@ -94,7 +115,7 @@ function rrBlocks_(){
     if (!out[lab]) out[lab] = { label: lab, rounds: list, lb: lb, row: r };
     r = q - 1;
   }
-  return (_rrCache.blocks = out);
+  return (_rrCache[bk] = out);
 }
 /** The ladder a segment plays: its own block, else its parent's (250+ reads 100+), else null. ALL has none. */
 function rrLadder_(seg){
@@ -102,14 +123,19 @@ function rrLadder_(seg){
   var i = segCfgPick_(labs, seg);
   return (i >= 0) ? B[labs[i]] : null;
 }
-function rrAsRan_(){ return rrBlocks_()[RR_ASRAN_LABEL] || null; }
+// D115: a Ri_v2 without its own AS RAN block reads Ri's (the ladder the data was measured on is one ladder)
+function rrAsRan_(){
+  return rrBlocks_()[RR_ASRAN_LABEL] ||
+         (RR_SHEET !== RR_BASE_SHEET ? rrOn_(RR_BASE_SHEET, function(){ return rrBlocks_()[RR_ASRAN_LABEL]; }) : null) || null;
+}
 /** { dur, cycle, part } off the config panel (part = null when the override cell is blank). */
 function rrCfg_(){
-  if (_rrCache.cfg) return _rrCache.cfg;
+  var ck = 'cfg|' + RR_SHEET;
+  if (_rrCache[ck]) return _rrCache[ck];
   var d = nsNumOrNull_(wagerLabel_(RR_SHEET, RR_LBL_DUR));
   var cy = wagerLabel_(RR_SHEET, RR_LBL_CYCLE), cs = String(cy == null ? '' : cy).trim().toUpperCase();
   var part = nsNumOrNull_(wagerLabel_(RR_SHEET, RR_LBL_PART));
-  return (_rrCache.cfg = { dur: (d != null && d >= 1) ? Math.round(d) : 7,
+  return (_rrCache[ck] = { dur: (d != null && d >= 1) ? Math.round(d) : 7,
                            cycle: !(cs === '0' || cs === 'FALSE' || cs === 'NO'),
                            part: (part != null && part >= 0) ? Math.min(1, part) : null });
 }
@@ -331,7 +357,7 @@ function rrReplay_(rec, lad, D, cycle, last){
 /** What one clear of round position i pays a participant of the cell: { e: {res: amt}, w: [take chance by bundle],
  *  place: [P(place)], how, src, value } or null (no place data). */
 function rrRoundE_(seg, payer, lad, i){
-  var key = 'E|' + lad.label + '|' + segCanon_(seg) + '|' + rrPay_(payer) + '|' + i;
+  var key = 'E|' + RR_SHEET + '|' + lad.label + '|' + segCanon_(seg) + '|' + rrPay_(payer) + '|' + i;
   if (_rrCache[key] !== undefined) return _rrCache[key];
   var R = lad.rounds[i], P = rrPlaceP_(seg, payer, R.k);
   if (!P) return (_rrCache[key] = null);
@@ -431,10 +457,9 @@ function rrSum_(e, list){ return list.reduce(function(a, r){ return a + num((e |
 // D114: the local sim plays EventDuration days; past the pull's last day it repeats that day's play (rrReplay_)
 function rrDays4_(){ return rrCfg_().dur; }
 
-/** @customfunction
- *  River Rush's local sim (Ri): one row per segment for `payer` - the ladder, the share who join, the rounds cleared
+/** River Rush's local sim (Ri): one row per segment for `payer` - the ladder, the share who join, the rounds cleared
  *  (the measured win sequences replayed on the ladder) and what they pay, over EventDuration days. */
-function ECOGAINS_RR(payer, percentile, nonce){
+function rrLocalTable_(payer, percentile){
   try {
     var ds = Context.get().ds, py = rrPay_(payer || 'NONPAYER'), pct = rrPct_(percentile);
     var cfg = rrCfg_(), D = rrDays4_(), RN = rrRuns_();
@@ -465,13 +490,12 @@ function ECOGAINS_RR(payer, percentile, nonce){
                 has ? c.valMean : '', has ? c.valQ : '', (has && part != null) ? c.valMean * part : '', st]);
     });
     return out;
-  } catch (e){ return rrErr_('ECOGAINS_RR', e); }
+  } catch (e){ return rrErr_('River Rush local sim', e); }
 }
 
-/** @customfunction
- *  River Rush, one row per round of a segment's ladder for `payer`: who clears it, the places, which bundle each
+/** River Rush, one row per round of a segment's ladder for `payer`: who clears it, the places, which bundle each
  *  place takes and what one clear pays. */
-function ECOGAINS_RR_ROUNDS(payer, segment, nonce){
+function rrRoundsTable_(payer, segment){
   try {
     var ds = Context.get().ds, py = rrPay_(payer || 'NONPAYER'), sg = segCanon_(segment || '40-99');
     if (sg === SEG_ALL) return [['Pick one segment: ALL plays each member segment\'s own ladder.']];
@@ -500,7 +524,7 @@ function ECOGAINS_RR_ROUNDS(payer, segment, nonce){
     if (!RN) out.push(['Waiting for ' + RR_RUNS + ' (PROMPT_rr_data.md): the clear shares fill in when it lands.']);
     var w = out.reduce(function(a, r){ return Math.max(a, r.length); }, 0);
     return out.map(function(r){ var x = r.slice(); while (x.length < w) x.push(''); return x; });
-  } catch (e){ return rrErr_('ECOGAINS_RR_ROUNDS', e); }
+  } catch (e){ return rrErr_('River Rush rounds', e); }
 }
 
 // ================================================================================================
@@ -555,7 +579,7 @@ function rrInstLen_(x){ return Math.max(1, ((x && x.days) || []).length || num(x
  *    ext: L past the data, src: the cell the runs came from }. */
 function rrLenOut_(seg, payer, L){
   L = Math.max(1, Math.round(num(L)));
-  var key = 'L|' + segCanon_(seg) + '|' + rrPay_(payer) + '|' + L;
+  var key = 'L|' + RR_SHEET + '|' + segCanon_(seg) + '|' + rrPay_(payer) + '|' + L;
   if (_rrCache[key] !== undefined) return _rrCache[key];
   var RN = rrRuns_(), lad = rrLadder_(seg), cr = rrCellRows_(seg, payer);
   if (!RN || !lad || !cr || !lad.rounds.length) return (_rrCache[key] = null);
@@ -609,7 +633,9 @@ function rrInstE_(seg, payer, x){
   return m;
 }
 /** The bottom-up payout of River Rush over ctx.calNew (cal_curr on the anchor side), per player of the cell. */
-function rrWalk_(seg, payer, ctx){
+/** D115: on the side's sheet (Ri current, Ri_v2 redesign). */
+function rrWalk_(seg, payer, ctx){ var self = this, a = arguments; return rrOn_(rrSideSheet_(_baseSide), function(){ return rrWalkOn_.apply(self, a); }); }
+function rrWalkOn_(seg, payer, ctx){
   var out = zeroRow_();
   if (!ctx || !ctx.calNewOk) return out;
   var all = ctx.calNew[RR_LANE] || [];
@@ -652,7 +678,9 @@ function rrSim_(seg, payer, ctx){
  *  number of rounds cleared at its replay share, paying the expected envelopes / tickets of that many clears.
  *  E = part x reach x SUM_n P(n) x cum(n) = the gains model's pack lane, instance by instance. ALL = the member
  *  segments' rungs weighted by their players (a single ALL player stands in one segment). */
-function rrRungs_(seg, payer, ctx, instOrdinal, prof){
+/** D115: on the side's sheet (Ri current, Ri_v2 redesign). */
+function rrRungs_(seg, payer, ctx, instOrdinal, prof){ var self = this, a = arguments; return rrOn_(rrSideSheet_(_baseSide), function(){ return rrRungsOn_.apply(self, a); }); }
+function rrRungsOn_(seg, payer, ctx, instOrdinal, prof){
   var insts = ((ctx.calNew && ctx.calNew[RR_LANE]) || []).slice().sort(function(a, b){ return a.start - b.start; });
   if (!insts.length) return null;
   if (segIsAll_(seg)){
@@ -686,12 +714,16 @@ function rrRungs_(seg, payer, ctx, instOrdinal, prof){
   return { participation: profPart_(prof, o.part), groups: [{ exclusive: true, rungs: rungs }] };
 }
 /** The landing days inside an L-day instance: each day's share of the replay's clears (by value), or null. */
-function rrDayW_(seg, payer, L){
+/** D115: on the side's sheet (Ri current, Ri_v2 redesign). */
+function rrDayW_(seg, payer, L){ var self = this, a = arguments; return rrOn_(rrSideSheet_(_baseSide), function(){ return rrDayWOn_.apply(self, a); }); }
+function rrDayWOn_(seg, payer, L){
   var o = rrLenOut_(seg, payer, L);
   return (o && o.dayW && o.dayW.length === L) ? o.dayW.slice() : null;
 }
 /** The daily view's weight of one instance against the lane's others (x its reach): part(L) x value per participant. */
-function rrDailyInstW_(seg, payer, x){
+/** D115: on the side's sheet (Ri current, Ri_v2 redesign). */
+function rrDailyInstW_(seg, payer, x){ var self = this, a = arguments; return rrOn_(rrSideSheet_(_baseSide), function(){ return rrDailyInstWOn_.apply(self, a); }); }
+function rrDailyInstWOn_(seg, payer, x){
   var o = rrLenOut_(seg, payer, rrInstLen_(x));
   return (o && o.part > 0) ? o.part * o.value : 0;
 }
@@ -704,7 +736,12 @@ function rrDailyInstW_(seg, payer, x){
 // luck quantile of P(place) (p25 = a better place, as the leaderboards of this view) in Expected mode, drawn in
 // Sampled mode; the bundle that place takes: the measured picks' most frequent (drawn when Sampled) while the round
 // is as ran, else the p-th most valuable bundle left.
-function rrPbp_(seg, payer, k, plays, sampled, luck, rng){
+/** D115: base = the play-by-play runs cal_curr (Ri), else Ri_v2 when it exists. */
+function rrPbp_(seg, payer, k, plays, sampled, luck, rng, base){
+  var a = arguments;
+  return rrOn_(rrSideSheet_(!!base), function(){ return rrPbpOn_.apply(null, a); });
+}
+function rrPbpOn_(seg, payer, k, plays, sampled, luck, rng){
   var out = { play: [], end: [], note: '' };
   var RN = rrRuns_(), lad = rrLadder_(seg), cr = rrCellRows_(seg, payer);
   if (!RN || !lad || !cr){ out.note = !lad ? 'no Ri block' : 'waiting for ' + RR_RUNS; return out; }
@@ -770,4 +807,150 @@ function rrPbp_(seg, payer, k, plays, sampled, luck, rng){
   out.note = 'starts at round ' + (startPos >= 0 ? lad.rounds[startPos].k : '-') + ' (' + pick.before +
              ' cleared before today, ' + luck + '); a loss sends the trace back to the start of the round';
   return out;
+}
+
+// ================================================================================================
+// D115 (2026-11-23, user): THE LOCAL SIM IS A MENU RUN - EcoGainsSim > Fill River Rush local sim
+// ------------------------------------------------------------------------------------------------
+// The ECOGAINS_RR / ECOGAINS_RR_ROUNDS custom functions re-ran on every recalculation. This run reads the inputs once
+// (Payer / Percentile / Rounds of, the cells to the right of those labels under the 'Player Progress' bar), computes
+// both tables (rrLocalTable_ / rrRoundsTable_, the same code the formulas ran) and writes VALUES with their formatting,
+// on Ri and on Ri_v2 when the workbook has one (each on its own ladder). Anything left from a formula or an older
+// fill in the two table areas is cleared first. Re-run it after editing a ladder, an input cell or a data_rr_* pull.
+var RR_LS_BAR = 'Player Progress (bottom-up)', RR_LS_ROUNDS_BAR = 'Rounds of the segment';
+var RR_LS_DEFAULT = { barRow: 1, col: 35 };             // AI1 (the Ri builder's layout)
+// number formats by column, in the tables' own column order; '@' = text (a '10-19' would otherwise read as a date)
+var RR_LS_SEG_NF = ['@', '@', '0', '#,##0', '#,##0', '0.00%', '#,##0', '#,##0', '0.0', '0.00', '0.00', '0.0', '0.0',
+                    '0.0', '0.0', '0.0', '0.00', '0.0', '0.0', '0.0', '0.0', '@'];
+var RR_LS_RND_NF = ['0', '0', '0', '0.00%', '0.00', '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '@',
+                    '0.00%', '0.00%', '0.00%', '0.00%', '0.00%', '0.0', '0.0', '0.0'];
+var RR_LS_HDR_BG = '#D9D9D9', RR_LS_DATA_BG = '#EFEFEF', RR_LS_ZEBRA_BG = '#F7F7F7', RR_LS_BAR_BG = '#000000';
+
+/** MENU: EcoGainsSim > Fill River Rush local sim. */
+function fillRiverRushLocalSim(){
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), lines = [];
+  rrReset_();
+  [RR_BASE_SHEET, RR_V2_SHEET].forEach(function(name){
+    var sh = ss.getSheetByName(name);
+    if (!sh){ if (name === RR_BASE_SHEET) lines.push(name + ': no such sheet'); return; }
+    lines.push(rrOn_(name, function(){ return rrFillOne_(sh, name); }));
+  });
+  var msg = 'River Rush local sim - ' + lines.join(' | ');
+  try { ss.toast(msg, 'EcoGainsSim', 10); } catch (e){}
+  Logger.log(msg);
+  return msg;
+}
+/** Where the local sim sits on a sheet's values (0-based rows / cols). */
+function rrLsLayout_(v){
+  var bar = null, rb = null;
+  for (var r = 0; r < v.length && !bar; r++)
+    for (var c = 0; c < (v[r] || []).length; c++)
+      if (String(v[r][c] == null ? '' : v[r][c]).indexOf(RR_LS_BAR) === 0){ bar = { r: r, c: c }; break; }
+  if (!bar) bar = { r: RR_LS_DEFAULT.barRow - 1, c: RR_LS_DEFAULT.col - 1 };
+  for (var r2 = bar.r + 1; r2 < v.length && !rb; r2++)
+    if (String(((v[r2] || [])[bar.c]) == null ? '' : v[r2][bar.c]).indexOf(RR_LS_ROUNDS_BAR) === 0) rb = r2;
+  var inp = {};
+  for (var r3 = bar.r + 1; r3 <= bar.r + 4 && r3 < v.length; r3++){
+    var lab = String(((v[r3] || [])[bar.c]) == null ? '' : v[r3][bar.c]).trim().toLowerCase();
+    if (lab) inp[lab] = { r: r3, val: (v[r3] || [])[bar.c + 1] };
+  }
+  return { bar: bar, segRow: bar.r + 5, roundsBar: rb, inp: inp };
+}
+/** The contiguous rows under row r0 (inclusive) that hold anything in columns c0..c0+w-1, as a count. */
+function rrLsUsedRows_(v, r0, c0, w, stopAt){
+  var n = 0;
+  for (var r = r0; r < v.length && (stopAt == null || r < stopAt); r++){
+    var row = v[r] || [], any = false;
+    for (var c = c0; c < c0 + w; c++) if (row[c] !== '' && row[c] != null){ any = true; break; }
+    if (!any) break;
+    n++;
+  }
+  return n;
+}
+/** The used width of a header row from column c0 (at least `min`). */
+function rrLsWidth_(v, r, c0, min){
+  var row = v[r] || [], w = 0;
+  for (var c = c0; c < row.length; c++){ if (row[c] === '' || row[c] == null) break; w++; }
+  return Math.max(w, min || 0);
+}
+/** Write one table (header row + data rows) at 1-based (row, col) with the local sim's formatting. */
+function rrLsWrite_(sh, row, col, table, nf){
+  var w = table.reduce(function(a, r){ return Math.max(a, r.length); }, 1);
+  var grid = table.map(function(r){ var x = r.slice(); while (x.length < w) x.push(''); return x; });
+  var one = (w === 1 && grid.length <= 2);                    // a message, not a table
+  var fmt = [], bg = [], fw = [], al = [];
+  grid.forEach(function(r, i){
+    var f = [], b = [], k = [], a = [];
+    for (var j = 0; j < w; j++){
+      f.push(i === 0 || one ? '@' : ((nf && nf[j]) || 'General'));
+      b.push(one ? '#FFFFFF' : (i === 0 ? RR_LS_HDR_BG : (i % 2 ? RR_LS_DATA_BG : RR_LS_ZEBRA_BG)));
+      k.push(i === 0 && !one ? 'bold' : 'normal');
+      a.push(one ? 'left' : 'center');
+    }
+    fmt.push(f); bg.push(b); fw.push(k); al.push(a);
+  });
+  var rng = sh.getRange(row, col, grid.length, w);
+  rng.setNumberFormats(fmt);                                   // formats BEFORE values
+  rng.setValues(grid);
+  rng.setBackgrounds(bg);
+  rng.setFontWeights(fw);
+  rng.setHorizontalAlignments(al);
+  rng.setFontFamily('Arial');
+  rng.setFontSize(10);
+  rng.setVerticalAlignment('middle');
+  if (!one){
+    sh.getRange(row, col, 1, w).setFontSize(9).setWrap(true);
+    sh.getRange(row + grid.length - 1, col, 1, w).setBorder(null, null, true, null, null, null, '#999999',
+      SpreadsheetApp.BorderStyle.SOLID);
+  }
+  return { rows: grid.length, cols: w };
+}
+/** Blank a rectangle: contents and the formats a fill writes. */
+function rrLsBlank_(sh, row, col, nr, nc){
+  if (!(nr > 0) || !(nc > 0)) return;
+  var rng = sh.getRange(row, col, nr, nc);
+  rng.clearContent();
+  rng.setBackground(null);
+  rng.setNumberFormat('General');
+  rng.setFontWeight('normal');
+  if (rng.setBorder) rng.setBorder(false, false, false, false, false, false);
+}
+/** One sheet: read the inputs, compute both tables, clear the old areas, write values + formats, stamp. */
+function rrFillOne_(sh, name){
+  if (!Object.keys(rrBlocks_()).some(function(l){ return l !== RR_ASRAN_LABEL; }))
+    return name + ': no River Rush block (a segment label in column A over a Round / Bundle / Levels Req header)';
+  var v = sh.getDataRange().getValues(), L = rrLsLayout_(v), c0 = L.bar.c;
+  var inp = function(k, d){ var x = L.inp[k]; var s = x ? String(x.val == null ? '' : x.val).trim() : ''; return s || d; };
+  var payer = inp('payer', 'NONPAYER'), pct = inp('percentile', 'p50'), seg = inp('rounds of', '40-99');
+  var segT = rrLocalTable_(payer, pct), rndT = rrRoundsTable_(payer, seg);
+  var segW = segT.reduce(function(a, r){ return Math.max(a, r.length); }, 1);
+  var rndW = rndT.reduce(function(a, r){ return Math.max(a, r.length); }, 1);
+  // the segment table: clear what sits there now (a spill, an older fill) down to the rounds bar
+  var oldSegW = rrLsWidth_(v, L.segRow, c0, segW);
+  var oldSegN = rrLsUsedRows_(v, L.segRow, c0, oldSegW, L.roundsBar);
+  rrLsBlank_(sh, L.segRow + 1, c0 + 1, oldSegN, oldSegW);
+  var sw = rrLsWrite_(sh, L.segRow + 1, c0 + 1, segT, RR_LS_SEG_NF);
+  // the rounds bar: where it is, or moved down when the segment table now reaches it
+  var rb = L.roundsBar, need = L.segRow + sw.rows + 1;      // 0-based: one blank row between
+  var oldRndW = 0, oldRndN = 0;
+  if (rb != null){
+    oldRndW = rrLsWidth_(v, rb + 1, c0, rndW);
+    oldRndN = rrLsUsedRows_(v, rb + 1, c0, oldRndW);
+  }
+  if (rb == null || rb < need){
+    if (rb != null){ rrLsBlank_(sh, rb + 1, c0 + 1, 1, oldRndW); rrLsBlank_(sh, rb + 2, c0 + 1, oldRndN, oldRndW); oldRndN = 0; }
+    rb = need;
+    var barR = sh.getRange(rb + 1, c0 + 1, 1, rndW);
+    barR.setValues([[RR_LS_ROUNDS_BAR + ' in "Rounds of" - SIMULATED'].concat(new Array(rndW - 1).fill(''))]);
+    barR.setBackground(RR_LS_BAR_BG); barR.setFontColor('#FFFFFF'); barR.setFontWeight('bold'); barR.setFontFamily('Arial');
+  }
+  rrLsBlank_(sh, rb + 2, c0 + 1, oldRndN, Math.max(oldRndW, rndW));
+  var rw = rrLsWrite_(sh, rb + 2, c0 + 1, rndT, RR_LS_RND_NF);
+  // the stamp: on the 'Rounds of' input row, right of the inputs
+  var stampRow = (L.inp['rounds of'] ? L.inp['rounds of'].r : L.bar.r + 3) + 1;
+  var st = sh.getRange(stampRow, c0 + 4);
+  st.setValue('Filled ' + stampNow_() + ' (' + payer + ', ' + pct + ', rounds of ' + seg + '). Values: re-run EcoGainsSim > ' +
+              'Fill River Rush local sim after editing a ladder, these inputs or a data_rr_* pull.');
+  st.setFontSize(9); st.setFontColor('#808080'); st.setFontFamily('Arial');
+  return name + ': ' + (sw.rows - 1) + ' segments, ' + (rw.rows - 1) + ' rounds of ' + seg + ' (' + payer + ', ' + pct + ')';
 }

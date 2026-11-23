@@ -292,7 +292,7 @@ function pbpSimulate_(a){
   active.forEach(function(ev){
     if (ev.family !== 'rr' || typeof rrPbp_ !== 'function' || !RR_LANE_ON) return;
     var rrRng = mulberry32_((mixSeed_(a) ^ 0x2545F491) >>> 0);
-    var rp = rrPbp_(cfgSeg, a.payer, ev.k, plays, a.sampled, a.luck, rrRng);
+    var rp = rrPbp_(cfgSeg, a.payer, ev.k, plays, a.sampled, a.luck, rrRng, a.cal !== CAL_NEW);   // D115: Ri / Ri_v2
     ev.rrNote = rp.note;
     rp.play.forEach(function(g){ plays[g.n - 1].grants.push({ cat: 'River Rush', rew: g.rew, note: g.note }); });
     rp.end.forEach(function(g){ grantsE.push({ cat: 'River Rush', rew: g.rew, note: g.note }); });

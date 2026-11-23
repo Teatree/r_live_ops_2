@@ -23,8 +23,8 @@ Layout:
     'SIM PART'  bar, then the AS RAN block (the ladder the data was measured on = the server config; the engine
                 uses it to know which rounds still have their measured picks), the server config fields the sim
                 does not read, and the NOTES (hidden rows)
-    AI1         the LOCAL SIM: =ECOGAINS_RR(payer, percentile) - one row per segment; and below it
-                =ECOGAINS_RR_ROUNDS(payer, segment) - one row per round of that segment's ladder (engine/RiverRush.gs)
+    AI1         the LOCAL SIM: one row per segment at AI6 and one row per round of the 'Rounds of' segment at AI16,
+                VALUES written by the menu run EcoGainsSim > Fill River Rush local sim (engine/RiverRush.gs, D115)
 
 Item mapping (checked against the designer's old table on the same sheet: 0 differences over 75 bundles):
 HardCoin -> Coins, SeasonPassToken -> SPT, SeasonPassMultiplier2x -> SPT x2 (minutes, D54), Pre-Red / Pre-Chuck /
@@ -248,7 +248,8 @@ def main():
             z = ws.cell(rr, LS + j); z.font = CAL(); z.fill = fill(F_DATA); z.alignment = Alignment(horizontal='center')
             if SNF[j]:
                 z.number_format = SNF[j]
-    ws[f'{L(LS)}{HR}'] = f'=ECOGAINS_RR(${L(LS + 1)}$2, ${L(LS + 1)}$3, sim_refresh!$A$1)'
+    # D115: values, written by the menu run EcoGainsSim > Fill River Rush local sim (no custom function: it re-ran on every recalc)
+    ws[f'{L(LS)}{HR}'] = 'Run EcoGainsSim > Fill River Rush local sim'
 
     R0 = HR + nseg + 3                                       # 16: the rounds table
     bar(R0 - 1, 'Rounds of the segment in "Rounds of" - SIMULATED', LS, LS + len(RH) - 1)
@@ -259,7 +260,7 @@ def main():
             z = ws.cell(rr, LS + j); z.font = CAL(); z.fill = fill(F_DATA); z.alignment = Alignment(horizontal='center')
             if RNF[j]:
                 z.number_format = RNF[j]
-    ws[f'{L(LS)}{R0}'] = f'=ECOGAINS_RR_ROUNDS(${L(LS + 1)}$2, ${L(LS + 1)}$4, sim_refresh!$A$1)'
+    ws[f'{L(LS)}{R0}'] = 'Run EcoGainsSim > Fill River Rush local sim'
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     wb.save(OUT)

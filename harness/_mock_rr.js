@@ -144,7 +144,7 @@ function GATES(){
   data['Ri'] = clone(ri0); reset();
 
   // ---- R6 ECOGAINS_RR = the cell by hand
-  const out = ECOGAINS_RR(PAY, 'p50', 0), H = out[0], row = out.find(r => segCanon_(String(r[0])) === SEG);
+  const out = rrLocalTable_(PAY, 'p50', 0), H = out[0], row = out.find(r => segCanon_(String(r[0])) === SEG);
   const col = (n) => row[H.indexOf(n)];
   const L3 = rrLadder_(SEG), recs = rrRuns_().cells[SEG][PAY];
   let W = 0, clears = 0, value = 0, coins = 0; const vq = [], cq = [];
@@ -164,7 +164,7 @@ function GATES(){
        col('Rounds in the ladder') === 15 && col('Levels to finish the first pass') === 185 && col('Levels per loop') === 87);
 
   // ---- R7 rounds table
-  const rt = ECOGAINS_RR_ROUNDS(PAY, SEG, 0), rh = rt[0], rr = rt.slice(1).filter(r => typeof r[0] === 'number');
+  const rt = rrRoundsTable_(PAY, SEG, 0), rh = rt[0], rr = rt.slice(1).filter(r => typeof r[0] === 'number');
   const sh = rr.map(r => r[rh.indexOf('Share of participants who clear it')]);
   gate('R7 one row per round', rr.length === 15);
   gate('R7 first-pass clear shares never rise', sh.slice(0, 15).every((x, i) => i === 0 || x <= sh[i - 1] + 1e-12), sh.map(x => x.toFixed(2)).join(' '));
@@ -181,7 +181,7 @@ function GATES(){
   const pk2 = picks.concat([['ALL', 1, 1, 1793664000000, 3], ['ALL', 3e9, 1, 1, 2]]);
   const pl2 = places.concat([['20-39', 'PAYER', 1, 4294967296, 5]]);
   data['data_rr_picks'] = { values: pk2, merges: [] }; data['data_rr_places'] = { values: pl2, merges: [] }; reset();
-  const o11 = ECOGAINS_RR(PAY, 'p50', 0), r11 = o11.find(r => segCanon_(String(r[0])) === SEG);
+  const o11 = rrLocalTable_(PAY, 'p50', 0), r11 = o11.find(r => segCanon_(String(r[0])) === SEG);
   gate('R11 huge slot / round / place values are skipped, not grown into an array', !!r11 && !/error/i.test(String(o11[0][0])) &&
        /rows skipped/.test(String(r11[r11.length - 1])) && close(r11[H.indexOf('VALUE per participant (mean)')], value / W),
        r11 ? String(r11[r11.length - 1]).slice(0, 140) : String(o11[0][0]));
@@ -203,10 +203,10 @@ function GATES(){
 
   // ---- R9 no pull
   ['data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks'].forEach(k => delete data[k]); reset();
-  const o0 = ECOGAINS_RR('NONPAYER', 'p50', 0), r0 = o0.find(r => String(r[0]) === '0-9');
+  const o0 = rrLocalTable_('NONPAYER', 'p50', 0), r0 = o0.find(r => String(r[0]) === '0-9');
   gate('R9 no pull: the ladder columns and a waiting status', r0 && r0[2] === 15 && /waiting for data_rr_runs/.test(r0[r0.length - 1]) &&
        !o0.some(r => /error/i.test(String(r[0]))), r0 ? r0[r0.length - 1] : '');
-  const t0 = ECOGAINS_RR_ROUNDS('NONPAYER', '0-9', 0);
+  const t0 = rrRoundsTable_('NONPAYER', '0-9', 0);
   gate('R9 no pull: the rounds table lists the ladder and says what it waits for', t0.length >= 16 && /Waiting for data_rr_runs/.test(String(t0[t0.length - 1][0])));
 
   // ---- R10 namespace hygiene

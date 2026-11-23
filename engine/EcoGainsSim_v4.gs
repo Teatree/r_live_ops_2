@@ -7900,6 +7900,7 @@ function onOpen(){
     .addItem('Fill Sim per Segment', 'fillSimPerSegment')   // SimPerSegmentFill.gs
     .addItem('Fill change summary', 'fillChangeSummary')     // ChangeSummary.gs (D85)
     .addItem('Compute export scale', 'fillExportScale')      // D87: the per-event export scale table
+    .addItem('Fill River Rush local sim', 'fillRiverRushLocalSim')   // RiverRush.gs (D115): Ri / Ri_v2 AI6 + AI16, values
     // D52 (2026-09-10): the answer to "Exceeded maximum execution time (line 0)". A custom
     // function gets 30 seconds and its OWN cold cache, so all 48 ECOGAINS_ formulas rebuild
     // Context + DataStore + every sheet read independently (~2,060 getValues round trips for a
@@ -7932,7 +7933,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_streaks','data_event_inst',
   'data_ns_rounds','data_ns_progress',   // D106: Night Sky round claims and the streak-progress curve
   'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
-  'Ri','data_rr_runs','data_rr_days','data_rr_places','data_rr_picks',   // D113: River Rush (RiverRush.gs, the Ri local sim)
+  'Ri','Ri_v2','data_rr_runs','data_rr_days','data_rr_places','data_rr_picks',   // D113: River Rush (RiverRush.gs, the Ri local sim)
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.

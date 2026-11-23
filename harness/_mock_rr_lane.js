@@ -14,6 +14,8 @@
 //   L10 the change summary: the River Rush row is per player as computed (no earners conversion) and 'bottom-up'
 //   L11 the daily view: the window total on the instance days only, conserved
 //   L12 the play-by-play view: River Rush claims on an instance day, Expected identical across seeds
+//   L13-L16 (D115) the local sim is a menu run (values + formats at AI6 / AI16, inputs read, stale content cleared,
+//           no custom function left); Ri_v2 is the redesign's config (TODAY stays on Ri; no AS RAN there -> Ri's)
 const fs = require('fs'), path = require('path');
 if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z8');
 const CARDS = fs.readFileSync(path.join(__dirname, '_mock_cards.js'), 'utf8');
@@ -32,6 +34,7 @@ function GATES(){
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const f2 = (x) => Math.round(x * 100) / 100;
   const CAT = 'River Rush';
+  if (!SpreadsheetApp.BorderStyle) SpreadsheetApp.BorderStyle = { SOLID: 'SOLID', SOLID_MEDIUM: 'SOLID_MEDIUM', SOLID_THICK: 'SOLID_THICK' };
   if (!data['Ri'] || !data['data_rr_runs']){ say('FAIL the dump has no Ri / data_rr_runs'); process.exitCode = 1; return; }
   const cp0 = clone(data['cal_parsed']);
   // cal_parsed edits: rows of one calendar's River Rush replaced by [start, dur] (GRID days)
@@ -184,6 +187,54 @@ function GATES(){
   gate('L12 Sampled mode runs', Array.isArray(ledS) && !/error/i.test(String(ledS[0][0])), String(ledS[0][0]).slice(0, 60));
   const noDay = ECOGAINS_PBP('cal_new', day + 1, seg, pay, 'Expected', 'p50', 1);
   gate('L12 no River Rush claim on a day without an instance', !noDay.some(r => r.some(c => /River Rush/.test(String(c)))) || c8.calNew[CAT].some(x => x.days.indexOf(day + 1) >= 0));
+
+  // ---- L13-L16 (D115) the local sim as a menu run, and Ri_v2
+  {
+    const riSnap = clone(data['Ri']);
+    const at = (sh, r, c) => ((data[sh].values[r - 1] || [])[c - 1]);
+    // plant a stale formula where the old custom function sat, and a longer old table under it
+    data['Ri'].values[5][34] = '=ECOGAINS_RR($AJ$2, $AJ$3, sim_refresh!$A$1)';
+    for (let r = 13; r < 14; r++){ while (data['Ri'].values[r].length < 40) data['Ri'].values[r].push(''); data['Ri'].values[r][34] = 'stale row'; }
+    data['Ri'].values[1][35] = 'NONPAYER'; data['Ri'].values[2][35] = 'p75'; data['Ri'].values[3][35] = '20-39';
+    reset();
+    const msg = fillRiverRushLocalSim();
+    reset();
+    const segT = rrLocalTable_('NONPAYER', 'p75'), rndT = rrRoundsTable_('NONPAYER', '20-39');
+    let same = true;
+    segT.forEach((row, i) => row.forEach((x, j) => { const y = at('Ri', 6 + i, 35 + j);
+      if (typeof x === 'number' ? !close(+y, x, 1e-12) : String(y) !== String(x)) same = false; }));
+    gate('L13 the fill writes the segment table at AI6 off the input cells (NONPAYER, p75)', same && at('Ri', 6, 35) === 'Segment' &&
+         /p75/.test(String(at('Ri', 6, 42))), msg);
+    let rb = -1; for (let r = 1; r <= data['Ri'].values.length; r++) if (/^Rounds of the segment/.test(String(at('Ri', r, 35)))){ rb = r; break; }
+    let sameR = rb > 0;
+    rndT.forEach((row, i) => row.forEach((x, j) => { const y = at('Ri', rb + 1 + i, 35 + j);
+      if (typeof x === 'number' ? !close(+y, x, 1e-12) : String(y) !== String(x)) sameR = false; }));
+    gate('L13 the rounds table of "Rounds of" (20-39) under its bar', sameR, 'bar row ' + rb);
+    const anyF = data['Ri'].values.some(r => r.some(c => /ECOGAINS_RR/.test(String(c))));
+    gate('L14 no ECOGAINS_RR formula is left and the stale rows are gone', !anyF && !data['Ri'].values.some(r => r.some(c => c === 'stale row')));
+    gate('L14 the custom functions are gone (a leftover formula cannot re-run)', typeof ECOGAINS_RR === 'undefined' && typeof ECOGAINS_RR_ROUNDS === 'undefined');
+    gate('L14 a stamp says when and on which inputs', data['Ri'].values.some(r => r.some(c => /^Filled .*NONPAYER, p75, rounds of 20-39/.test(String(c)))));
+    // Ri_v2: a copy reads the same; the redesign side reads it, the current side keeps Ri
+    data['Ri'] = clone(riSnap); data['Ri_v2'] = clone(riSnap); reset();
+    const cA = Context.get(), base = resultRow_(CAT, seg, pay, cA);
+    const asRanGone = () => { const v = data['Ri_v2'].values, i0 = v.findIndex(r => String(r[0]).trim() === 'AS RAN');
+                              for (let r = i0; r < v.length && r < i0 + 80; r++) v[r][0] = (r === i0) ? 'gone' : v[r][0]; };
+    gate('L15 Ri_v2 = Ri: the River Rush row is unchanged', close(base.HC, res0.HC, 1e-12));
+    // a requirement edit keeps every bundle as ran (measured picks stay), so the clears - and the coins - can only rise
+    const v2 = data['Ri_v2'].values, hdr = v2.findIndex(r => String(r[0]).trim() === seg) + 1, cq = v2[hdr].findIndex(h => String(h).trim() === 'Levels Req');
+    for (let r = hdr + 1; r < v2.length && v2[r][0] !== '' && v2[r][0] != null; r++) if (+v2[r][cq] > 0) v2[r][cq] = Math.max(1, Math.round(+v2[r][cq] / 2));
+    reset();
+    const cB = Context.get(), up = resultRow_(CAT, seg, pay, cB);
+    gate('L15 Ri_v2 requirements halved on the ' + seg + ' block: the redesign side moves', up.HC > base.HC * 1.05, f2(base.HC) + ' -> ' + f2(up.HC));
+    gate('L15 ... and only on the redesign side (Ri is TODAY)', rrSideSheet_(true) === 'Ri' && rrSideSheet_(false) === 'Ri_v2' &&
+         RESOURCES.every(r => num(rrAnchor_(seg, pay)[r]) === 0));
+    const f2msg = fillRiverRushLocalSim(); reset();
+    gate('L15 the fill writes Ri_v2 too, on its own ladder', /Ri_v2:/.test(f2msg) &&
+         +data['Ri_v2'].values[9][47] !== +data['Ri'].values[9][47], f2msg);
+    const keep = up.HC; asRanGone(); reset();
+    gate('L16 a Ri_v2 with no AS RAN block reads the AS RAN of Ri', close(resultRow_(CAT, seg, pay, Context.get()).HC, keep, 1e-12));
+    delete data['Ri_v2']; data['Ri'] = clone(riSnap); reset();
+  }
 
   // ---- L9 the switch
   RR_LANE_ON = false; reset();

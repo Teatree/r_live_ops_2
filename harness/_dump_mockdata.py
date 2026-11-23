@@ -146,7 +146,7 @@ SHEETS = [
     # D111 (2026-11-19): every active player-day as its runs of consecutive wins (PROMPT_ns_runs.md) - the ladder replay
     'data_ns_runs',
     # D113 (2026-11-19): River Rush - the Ri config sheet and its pull (PROMPT_rr_data.md; absent until it lands)
-    'Ri', 'data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks', 'data_rr_gains',
+    'Ri', 'Ri_v2', 'data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks', 'data_rr_gains',
 ]
 
 # Sheets that have been REBUILT by a builder but not yet imported into the live workbook. The
