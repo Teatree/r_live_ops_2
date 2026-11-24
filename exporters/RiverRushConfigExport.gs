@@ -34,7 +34,7 @@
 // EXAMPLE_JSON_SHEET_NAME is a project-wide global and lives elsewhere.
 // =========================================================================
 
-const riverrush = {
+var riverrush = {   // var, not const: a second copy of this file must not stop every script in the project from loading
   EXAMPLE_JSON_CELL: "K2",
 
   OUTPUT_PREFIX: "riverrush_",       // + block label + .json
