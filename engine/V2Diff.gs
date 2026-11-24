@@ -39,7 +39,7 @@
 
 // base sheet -> _v2 sheet. Every config sheet with a _v2 twin (static fallback; see header).
 var V2DIFF_PAIRS = [
-  ['c_saga','c_saga_v2'], ['c_day','c_day_v2'], ['RR','RR_v2'], ['J','J_v2'],
+  ['c_saga','c_saga_v2'], ['c_day','c_day_v2'], ['J','J_v2'],   // Ri / Ri_v2: derived (the RR sheets are gone, 2026-11-24)
   ['HH','HH_v2'], ['BB','BB_v2'], ['Ki','Ki_v2'], ['NS','NS_v2'],
   // D23: the redesign runs two Night Skies. 'NS_v2' is the WEEKEND ladder and 'NS_v2_weekday' the
   // weekday one, so BOTH are diffed against the same live 'NS' base — that is what makes it

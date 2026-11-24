@@ -79,6 +79,7 @@ landed in `data_gains`; BB and Flash Race config fixes persist; calendars unchan
 | D116 | Precompute calendars refreshes the cal_new 'Summary of old vs new' block (2026-11-23) | ✅ the block holds values written by Fill all sims, so a Precompute alone left the old counts (River Rush 0 / 0 on (9)); precomputeCalendars now calls calSummaryRefresh_ (CalStats.gs). Gate: _mock_rr_lane.js L17. |
 | D117 | River Rush bundle picks: most valuable left wins 3x as often as the next (2026-11-23) | ✅ measured picks removed (data_rr_picks not read); weight 3^-(rank among the bundles left), exact over depletion (rrPickMatrix_); table as a note on the Ri Bundle headers + 'Bundle chosen by'. 40-99 NONPAYER coins 14.5 -> 3.8, VALUE 162 -> 188 on (9). Gates: _mock_rr.js R4/R13, _mock_rr_lane.js L18. |
 | D118 | River Rush local sim trimmed (2026-11-23) | ✅ segment table 22 -> 14 columns, rounds table drops SPT per clear; 'Bundle chosen by' lists the item_vals order the 3x rule ranks; fill stamp names RRX_BUILD. |
+| D119 | RR sheets retired; River Rush server-config export on Ri (2026-11-24) | ✅ `RR` / `RR_v2` were read by nothing (REFRESH_WATCH and V2Diff's static pair only) - removed from engine/, engine/pre_collection/, V2Diff.gs; Ri / Ri_v2 are V2Diff pairs by derivation. `exporters/RiverRushConfigExport.gs` writes one server JSON per Ri block (loopback from the sheet, unmapped or fractional rewards stop it); gates `harness/_mock_ri_export.js` (8, AS RAN round-trips to the server JSON). |
 
 ## 1. SHARED MACHINERY
 

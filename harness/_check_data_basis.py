@@ -31,7 +31,7 @@ except (AttributeError, OSError):
 REQUIRED = ['data_gains', 'data_seg_beh', 'cal_curr', 'cal_new']
 # base -> _v2 config pairs. A missing _v2 is NOT an error: the engine reads it as "unchanged".
 PAIRS = ['c_saga', 'c_day', 'NS', 'SP', 'SP_lb', 'Race', 'TaD', 'Ki', 'J', 'HH', 'BB', 'Ph',
-         'RR', 'F', 'TE', 'RM_1st', 'RM_2nd']
+         'Ri', 'F', 'TE', 'RM_1st', 'RM_2nd']
 # label vocabularies: data_gains uses the raw buckets, every other sheet the merged labels (D8)
 GAINS_SEGS = ['A. 0', 'B. 1-9', 'C. 10-19', 'D. 20-39', 'E. 40-99', 'F. 100+']
 MERGED_SEGS = ['0-9', '10-19', '20-39', '40-99', '100+']
