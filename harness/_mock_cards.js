@@ -85,7 +85,9 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
     // LiveOpsCal_NS_HH_segs (6), 2026-11-19 23:38 export: the first River Rush pull (data_rr_*)
     v3z7: '_mockdata_v3z7.json',
     // LiveOpsCal_NS_HH_segs (9), 2026-11-23: River Rush on cal_new row 14 (two 1-day instances), Red's Challenge on one row
-    v3z8: '_mockdata_v3z8.json' };
+    v3z8: '_mockdata_v3z8.json',
+    // LiveOpsCal_INITIATIVE, 2026-11-24: SPT rewards added on HH_v2
+    v3z9: '_mockdata_v3z9.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';
