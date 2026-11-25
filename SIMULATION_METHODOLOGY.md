@@ -2210,6 +2210,59 @@ derived view to drift from its parent, and it keeps working when either side cha
 
 ## 12. Play-by-play session sim (`EcoGainsSim_PBP.gs` — the EcoGainsSim_PlybyPly sheet)
 
+> **State since D120 (2026-11-25): the sheet is a MENU RUN.** `EcoGainsSim > Fill play-by-play` (`fillPlayByPlay`) reads
+> the inputs on `EcoGainsSim_PlybyPly`, plays the day (`pbpDay_`) and writes values. The frame is
+> `display/EcoGainsSim_PlybyPly_v7.xlsx` (`builders/_build_pbp_v7.py`); the layout lists live in `PBP_SPEC` (strict JSON in
+> the engine file, parsed by the builder). The three custom functions described further down are the LEGACY spill: the same
+> simulation (`pbpSimulate_`) without the album openings and the Season Pass tier claims.
+>
+> **A ledger row:** `Play | Level | Result | Streak | Mult | What happened` , then per single-player goal three cells in a
+> fixed place - the number of the goal being worked on, a `SPARKLINE` bar of the progress inside it, done/required - then
+> per leaderboard a bar and `place of size`, then the album cells of an opened envelope, then Value and the running
+> inventory. The bar colour is the ACTIVITY that fills it (`PBP_SPEC.activities`).
+>
+> | Goal | Number | Progress inside the goal | Source of the state |
+> |---|---|---|---|
+> | Saga | node in the cycle | levels into the node | absolute level, `c_saga` / `c_saga_v2` nodes |
+> | Season Pass | tier being climbed | SPT inside the tier | points at session start + SPT earned today on `SP` / `SP_v2` |
+> | Album | set being completed | cards owned of the set closest to done | the card core's state (`resume.state()`) |
+> | Night Sky | round | wins since the last checkpoint | the checkpoint replay of the trace on the day's ladder |
+> | River Rush | round | wins in a row | `rrPbp_` (`s0` / `state[n]` / `e1`) |
+> | Rainbow Maker, Hatchling, Bomb's Ballet, Jigsaw, Photoshoot | milestone / gate | balance since the last milestone | the event's cumulative balance on its ladder |
+>
+> **Sides.** cal_curr reads the BASE config sheets and cal_new the `_v2` ones, through the engine's own specs
+> (`LB_R_SPECS`, `COLL_R_SPECS`, `collBlockLadder_`, `collReqs_` / `collReqsV2_`, `rmConfigForInst_(inst, base)`,
+> `nsBaseLadderForDay_` / `nsLadderForDay_`). `PBP_SIDE_LADDERS = false` reads `_v2` on both (the pre-D120 rule).
+>
+> **Album.** `runOneCardSeason_(seg, payer, seed, cfg, cat, pre, {stopBeforeDay: d})` plays days 1..d-1 and returns
+> `resume = { open(pack, source, detail), sweep(), state() }`. `open` is the core's `openPack` followed by its chest
+> purchase rule, one chest at a time, each returned with the set / album reward it triggered (the difference it made to
+> `setRewardGains` / `albumRewardGains`). The play-by-play calls it once per envelope the ledger grants, in ledger order.
+> cal_curr plays the current season (`baseCtx_`, `_baseSide`), cal_new the redesign. The card sim's own envelopes of that day
+> (its grant plan, Mighty Doors runs, the album calibration's carried envelopes) are NOT replayed.
+>
+> **Season Pass.** `points(start) = sptTotals_(cell).{meas on cal_curr | sim on cal_new} / SUM p_day(window) x days played
+> before today` (the card season's attendance; the cell's expected days when the album is off). Every tier crossed pays
+> `free[t]`, and `paid[t]` for a payer. Core's level-completion SPT is credited on each win (`E_SPT`), the SPTx2 buff at
+> day end.
+>
+> **Night Sky.** The ladder of the day (weekday / weekend sheet) on both calendars. Replay: `progress = last cleared
+> requirement at the start of the run + the run`; a loss sets the run to 0. Sampled: a round pays on the play that clears
+> it (`PBP_NS_REPLAY`). Expected: `nsDayRounds_` chance per round, paid at day end when >= 50%; the bar never shows a
+> round the day end does not pay. ⚠ The 2-state chain reproduces the median best run but not its spread, so rounds 2+
+> clear too rarely in Sampled mode (20-39 NONPAYER round 2: 9% of sampled days against the window sim's 23%).
+>
+> **Leaderboards.** One projected final place per board: the Luck percentile of `position_p25/50/75` read through the
+> DataStore (parent segment, arm filter, proxies), Sampled adds a +/-0.25-quantile jitter on the board's own stream.
+>
+> **Chart data** (far right of the sheet, read by six charts): per play - win streak, value earned (item_vals), rewards
+> on the play, plays since the last reward, the closest goal's % left; value by source; the album by day.
+>
+> **Verification:** `node harness/_mock_pbp_fill.js` (the sheet view on the builder's frame), `node harness/_mock_pbp.js`
+> (the shared simulation through the legacy spill), `node harness/_probe_pbp_day.js` (one day as text).
+
+*The text below describes the legacy custom functions and the model they share with the sheet view.*
+
 A different lens on the same data: ONE typical `(segment × payer)` player, ONE calendar day,
 simulated play by play, to show how concurrently-running events interact inside a session. Requires
 `EcoGainsSim_v4.gs` (Context, calendars, ladder readers, `NS_STREAK_N`, `NS_SIMULATE`) plus workbook
@@ -2250,8 +2303,7 @@ Sampled NS reproduces the 33-day sim's per-active-day E_day (within the harness'
 determinism per seed, TOTAL == sum of ledger bundles == final inventory, mechanical accrual texts, and
 the NS switch (default-off no-claims + flipped-on pays-all-reached).
 
-**Display sheet:** `display/EcoGainsSim_PlybyPly_v6.xlsx` (`builders/_build_pbp_v6.py`), imported into
-workbook (6) in the green-simulation style (Arial, no gridlines/merges/em dashes).
+**Display sheet (legacy):** `archive/EcoGainsSim_PlybyPly_v6.xlsx` (`archive/_build_pbp_v6.py`) - superseded by the D120 frame above.
 
 ---
 
