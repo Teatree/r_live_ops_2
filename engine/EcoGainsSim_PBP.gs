@@ -36,9 +36,14 @@
  *   integer; levels overrides N plays; startLevel = the saga level the player walks in on.
  *
  * MODEL (the sheet's notes are PBP_NOTES below - keep the two in sync):
- *   1. N plays / win rate / streak persistence from data_streaks. Win draws are a 2-state
- *      Markov chain: P(W|W) = p_continue_after_win, P(W|L) solved so the stationary rate =
- *      win_rate_mean. The sim CONDITIONS on the player being active AND participating.
+ *   1. SAMPLED (D121): the day is one REAL player-day of data_ns_runs (the ladder the segment plays, its
+ *      payer, the day's type), drawn by player-days with the seed: its levels, wins and runs of consecutive
+ *      wins in play order. The pull does not say where the losses fall: one sits between two runs, the rest
+ *      are dropped at random into the gaps (before the first run, between runs, after the last). Without
+ *      rows for the cell (or with 'Levels Played' typed) the old chain runs: N plays / win rate / streak
+ *      persistence from data_streaks, P(W|W) = p_continue_after_win, P(W|L) solved so the stationary rate
+ *      = win_rate_mean. EXPECTED: one representative day laid out from data_streaks' means.
+ *      The sim CONDITIONS on the player being active AND participating.
  *   2. Session-start event progress = measured final_balance_p25/50/75 (Luck) x accrual share
  *      (cum_token_share_mean curves; Kite has its own sheet). Milestones banked before today
  *      never appear in the ledger.
@@ -80,7 +85,7 @@
  *      Expected = the luck participant's own measured runs of the day, claims at day end.
  ************************************************************************************************/
 
-var PBP_BUILD = 'EcoGainsSim_PBP.gs  D120 2026-11-25';
+var PBP_BUILD = 'EcoGainsSim_PBP.gs  D121 2026-11-26';
 var PBP_SHEET = 'EcoGainsSim_PlybyPly';
 var PBP_FF_JOIN_UL = 60;   // min Unlimited Lives on opt-in (Flock Flurry design PDF)
 var PBP_HH_TOKENS_PER_WIN = 1.5;  // HH config 1/2/3 by difficulty, level mix ~1.5 (note 3)
@@ -89,7 +94,13 @@ var PBP_PROGRESS_SLOTS = 4;       // legacy spill only
 var PBP_SHOW_ACTIVITY_RATES = false;  // TRUE -> profile also shows p(active weekday/weekend)
 var PBP_NS_REPLAY = true;         // note 7: Sampled Night Sky replays the trace on the checkpoint ladder
 var PBP_SIDE_LADDERS = true;      // note 9: cal_curr reads the base sheets (false: _v2 on both, pre-D120)
-var PBP_MAX_ROWS = 900;           // the sheet's ledger never grows past this many rows (clipped + named)
+var PBP_MAX_ROWS = 1300;          // the sheet's ledger never grows past this many rows (clipped + named)
+// D121 (2026-11-26, user decision): a SAMPLED day is a REAL player-day of data_ns_runs - one row of the cell's
+// ladder / payer / day type, drawn by its player-days: that day's levels, wins and runs of wins in play order.
+// The 2-state chain it replaces played every day on the cell's mean rates, which gives the median best streak
+// and far too little spread (20-39 NONPAYER: Night Sky round 2 on 9% of sampled days against 23%). false, no
+// rows for the cell, or 'Levels Played' typed -> the chain.
+var PBP_RUNS_TRACE = true;
 
 // display names for bundles (engine resource -> sheet vocabulary)
 var PBP_RES_DISPLAY = {'HC':'Coins','UL Red':'Unlimited Red','UL Chuck':'Unlimited Chuck',
@@ -154,12 +165,12 @@ var PBP_SPEC = /*PBP_SPEC_JSON*/{
                  "album": "ALBUM: envelopes opened on this row",
                  "inv": "RUNNING INVENTORY: everything earned so far today"},
   "track": "#EDEDED", "unpaid": "#B7B7B7",
-  "chartPlayRows": 260, "chartSourceRows": 30, "chartAlbumRows": 40
+  "chartPlayRows": 1100, "chartSourceRows": 30, "chartAlbumRows": 40
 }/*PBP_SPEC_END*/;
 
 // The notes written under the ledger (one line each).
 var PBP_NOTES = [
-  '1. One player, one day. Plays, win rate and streak persistence are data_streaks; wins are drawn by a 2-state chain (Sampled) or laid out as one representative day (Expected). The player is active today and takes part in every event running.',
+  '1. One player, one day. Sampled: a REAL player-day of data_ns_runs for this segment\'s ladder, payer and day type, drawn with Seed - its levels, wins and runs of wins in play order (where the losses fall between the runs is drawn; the pull does not say). Expected: one representative day laid out from data_streaks\' means. The Player Profile\'s first line says which was used. The player is active today and takes part in every event running.',
   '2. The player is NOT fresh: they walk in at the Starting Saga Level and mid-way through every event. Progress at session start = the measured final balance at the Luck percentile x the accrual share of the days before today.',
   '3. GOAL CELLS: the number of the goal being worked on | a bar of the progress INSIDE that goal | done / required. The bar colour is the activity that fills it (the legend row above the ledger). A goal that is not running today stays blank.',
   '4. Per-win earning is mechanical where documented: Hatchling 1.5 tokens per win, Bomb\'s Ballet 5 notes on first-try wins, Jigsaw 3/5/7/10 by completion tier, Photoshoot by first-try streak multiplier (level calibrated to the measured day), Rainbow Maker whole matchables per win.',
@@ -246,6 +257,13 @@ function pbpSimulate_(a){
   var q = Math.min(.99, Math.max(.01, num(st.p_continue_after_win)));
   var pWL = Math.min(.99, Math.max(0, p*(1-q)/(1-p)));   // stationary win rate = p
   var rng = mulberry32_(mixSeed_(a));
+  // D94: the per-segment configs (the saga coin ladder, the Night Sky ladder) are read for the segment's
+  // CONFIG segment - itself, its parent's block for 250+, and for ALL the member segment its own weekly saga
+  // pace falls in (segCfgRep_): one simulated player has to stand on one ladder.
+  var cfgSeg = (typeof segCfgRep_ === 'function') ? segCfgRep_(a.seg, a.payer, ctx.ds) : a.seg;
+  // D121: a sampled day is a real player-day of data_ns_runs when the pull carries the cell's ladder
+  var trace = (a.sampled && PBP_RUNS_TRACE && !(a.levels > 0)) ? pbpRunsDay_(a, cfgSeg) : null;
+  if (trace) N = trace.seq.length;
 
   // starting saga level: input, or seeded random 100-400. In Expected mode the draw must be
   // seed-independent (own PRNG keyed without the seed), so Expected output never varies by seed.
@@ -271,7 +289,8 @@ function pbpSimulate_(a){
   }
   var plays = [], streak = 0, level = startLevel;
   for (var i = 1; i <= N; i++){
-    var win = winPlan ? winPlan[i-1]
+    var win = trace ? trace.seq[i-1]
+            : winPlan ? winPlan[i-1]
                       : rng() < ((i === 1) ? p : (streak > 0 ? q : pWL));
     streak = win ? streak + 1 : 0;
     plays.push({ n: i, level: level, win: win, streak: streak });
@@ -304,10 +323,6 @@ function pbpSimulate_(a){
   // --- per-play increments (pass 2: scale calibrated events to their measured day target) ---
   // Saga node ladder ({levels, rew} per node, cycled every sum(levels) levels): a node pays its
   // FULL bundle on the win whose ABSOLUTE level lands on that node's cumulative boundary.
-  // D94: the per-segment configs (the saga coin ladder here, the Night Sky ladder below) are read for the
-  // segment's CONFIG segment - itself, its parent's block for 250+, and for ALL the member segment its own
-  // weekly saga pace falls in (segCfgRep_): one simulated player has to stand on one ladder.
-  var cfgSeg = (typeof segCfgRep_ === 'function') ? segCfgRep_(a.seg, a.payer, ctx.ds) : a.seg;
   var sagaNodes = pbpSagaNodes_(a.cal, cfgSeg);
   var sagaEnds = [], sagaCycle = 0;
   sagaNodes.forEach(function(n){ sagaCycle += Math.max(1, n.levels); sagaEnds.push(sagaCycle); });
@@ -490,8 +505,59 @@ function pbpSimulate_(a){
 
   return { N: N, p: p, q: q, startLevel: startLevel, plays: plays, active: active,
            progress: progress, grantsS: grantsS, grantsE: grantsE, beh: beh, st: st,
-           base: base, cfgSeg: cfgSeg, skipped: skipped, eSPT: eSPT, wins: winCount,
+           base: base, cfgSeg: cfgSeg, skipped: skipped, eSPT: eSPT, wins: winCount, trace: trace,
+           traceRow: pbpTraceRow_(a, trace, N, winCount),
            sagaNodes: sagaNodes, sagaEnds: sagaEnds, sagaCycle: sagaCycle };
+}
+
+/** D121: one real player-day for a Sampled run - { seq: [true|false per play], rec, shapes, weight, key } - or
+ *  null when data_ns_runs has no rows for the ladder the segment plays. The day is drawn by player-days on its
+ *  own seeded stream (so the rest of the session's draws do not move with it); the same stream places the
+ *  losses the pull does not locate. */
+function pbpRunsDay_(a, cfgSeg){
+  if (typeof nsRunsFor_ !== 'function' || typeof isWeekend_ !== 'function') return null;
+  var RN = null;
+  try { RN = nsRunsFor_(cfgSeg, a.payer, isWeekend_(a.day) ? 'weekend' : 'weekday'); } catch (e){ RN = null; }
+  if (!RN || !RN.list || !RN.list.length) return null;
+  var list = RN.list, W = 0, i;
+  for (i = 0; i < list.length; i++) W += num(list[i].w);
+  if (!(W > 0)) return null;
+  var rs = mulberry32_((mixSeed_(a) ^ pbpHash_('runs-day')) >>> 0);
+  var x = rs() * W, acc = 0, rec = list[list.length - 1];
+  for (i = 0; i < list.length; i++){ acc += num(list[i].w); if (x < acc){ rec = list[i]; break; } }
+  var runs = (rec.runs || []).map(function(r){ return Math.round(num(r)); }).filter(function(r){ return r > 0; });
+  var wins = 0; runs.forEach(function(r){ wins += r; });
+  var between = Math.max(0, runs.length - 1);                 // one loss ends a run before the next can start
+  var levels = Math.max(Math.round(num(rec.levels)), wins + between, 1);
+  var gaps = [], g;
+  for (g = 0; g <= runs.length; g++) gaps.push((g > 0 && g < runs.length) ? 1 : 0);
+  for (var e = levels - wins - between; e > 0; e--) gaps[Math.floor(rs() * gaps.length)]++;
+  var seq = [];
+  for (g = 0; g < gaps.length; g++){
+    for (i = 0; i < gaps[g]; i++) seq.push(false);
+    if (g < runs.length) for (i = 0; i < runs[g]; i++) seq.push(true);
+  }
+  return { seq: seq, rec: rec, runs: runs, levels: levels, wins: wins, shapes: list.length, weight: W,
+           key: RN.key, dayTyped: !!RN.dayTyped };
+}
+/** The Player Profile's line on where the day's plays came from. */
+function pbpTraceRow_(a, trace, N, wins){
+  if (!a.sampled)
+    return ['The day\'s plays', 'representative day', 'Expected mode: ' + N + ' plays, the win quota laid out in runs of the mean streak length (data_streaks)'];
+  if (trace){
+    var k = String(trace.key || '').split('|');
+    return ['The day\'s plays', 'a real player-day',
+            'data_ns_runs, ladder ' + k[0] + ' / ' + (k[1] === 'ALL' ? 'both payer groups' : k[1]) + ' / ' +
+            (trace.dayTyped ? k[2] + 's' : 'all days') + ': one of ' + trace.shapes + ' day shapes (' +
+            Math.round(trace.weight) + ' player-days), drawn by Seed: ' + trace.levels + ' levels, ' + trace.wins +
+            ' wins in ' + trace.runs.length + ' run' + (trace.runs.length === 1 ? '' : 's') +
+            (trace.runs.length ? ' (' + trace.runs.slice(0, 12).join(', ') + (trace.runs.length > 12 ? ', ...' : '') + ')' : '') +
+            '. Where the losses fall between the runs is drawn, the pull does not say'];
+  }
+  return ['The day\'s plays', '2-state chain',
+          (a.levels > 0 ? '\'Levels Played\' is typed, so the day is drawn by the chain'
+                        : 'data_ns_runs has no rows for this segment\'s ladder, so the day is drawn by the chain') +
+          ' on data_streaks\' mean rates: ' + N + ' plays, ' + wins + ' wins. Its best streaks vary too little'];
 }
 
 // the engine's leaderboard spec of a category (Flock Flurry keeps its spec when it is routed as carried)
@@ -1416,6 +1482,7 @@ function pbpFill_(opts){
 
   // ---- 1. Player Profile (under its bar, to the row above Today's bar) ----
   var prof = pbpProfile_(a.seg, a.payer), pRoom = Math.max(0, L.today - L.profile - 1);
+  if (day.sim.traceRow) prof.unshift(day.sim.traceRow);         // D121: where the day's plays came from, first
   var pGrid = [], i, j;
   for (i = 0; i < pRoom; i++) pGrid.push(i < prof.length ? [prof[i][0], prof[i][1], prof[i][2] == null ? '' : prof[i][2]] : ['', '', '']);
   if (pRoom) sh.getRange(L.profile + 2, 1, pRoom, 3).setValues(pGrid);

@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D120  2026-11-25';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D121  2026-11-26';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -192,6 +192,7 @@ var SEG_TO_GAINS = {'0-9':'B. 1-9','10-19':'C. 10-19','20-39':'D. 20-39','40-99'
 // labels the engine PRINTS are the ones data_seg_beh uses (segLabel_), so an older workbook keeps
 // reading '100+' and (20) reads '100-249'. The member list is data_seg_beh's own rows (D12).
 var SEG_ALL = 'ALL';
+var SEG_DATE_LABELS = true;      // D121: a segment label that arrived as a date ('10-19' -> 19 Oct) is read back
 var SEG_ALIAS = { '100+': '100-249', '1-9': '0-9' };
 var SEG_PARENT = { '250+': '100-249' };
 // Sources whose ALL row is the member segments POOLED (mixRow_) instead of ALL's own average player:
@@ -217,8 +218,17 @@ function segMixCat_(cat){
 /** The engine's one spelling of a segment label: trimmed, data_gains' 'F. ' prefix dropped,
  *  aliases applied. '' for a blank. */
 function segCanon_(x){
+  // D121 (2026-11-26): Sheets reads a typed '10-19' as the DATE 19 October when a pull is pushed without a text
+  // format (data_ns_runs on LiveOpsCal_INITIATIVE (3): the whole 10-19 ladder arrived as 2026-10-19, so the
+  // Night Sky replay found no rows for that segment and fell back without a word). A Date - or the
+  // 'YYYY-MM-DD 00:00:00' text an export makes of one - is read back as its month-day.
+  if (SEG_DATE_LABELS && x instanceof Date && !isNaN(x.getTime())) return segCanon_((x.getMonth() + 1) + '-' + x.getDate());
   var s = String(x == null ? '' : x).trim();
   if (!s) return '';
+  if (SEG_DATE_LABELS){
+    var md = /^\d{4}-(\d{2})-(\d{2})(?:[ T]00:00(?::00(?:\.0+)?)?Z?)?$/.exec(s);
+    if (md) s = (+md[1]) + '-' + (+md[2]);
+  }
   if (s === 'A. 0' || s === 'A.0') return 'A. 0';
   var m = /^[A-Z]\.\s*(\S.*)$/.exec(s);                  // 'B. 1-9', 'F. 100-249', 'G. 250+'
   if (m) s = m[1].trim();
@@ -4635,6 +4645,7 @@ function nsStreakLadder_(seg){
 // fewer levels because the rewards changed (the replay holds the days as they were played). No sheet, or
 // NS_RUNS_READ = false = D110 bit for bit.
 var NS_RUNS_READ = true, NS_RUNS_SHEET = 'data_ns_runs';
+var NS_RUNS_FIX_MERGED = true;   // D121: split a runs cell Sheets merged into one number (false: read as it is)
 var _nsReplayCache = {};
 /** data_ns_runs -> { canonical ladder: { payer | 'ALL': { 'weekday' | 'weekend' | 'all': [{w, runs:[...]}] } } }, or
  *  null. Rows of another arm than ANCHOR_ARM and rows on a `bad` date (when the sheet has event_date) are skipped. */
@@ -4642,7 +4653,7 @@ function nsReadRuns_(v, bad){
   if (!v || v.length < 2) return null;
   var h = nsHdr_(v[0]);
   if (h['ladder'] == null || h['runs'] == null || h['player_days'] == null) return null;
-  var out = {}, n = 0, dropped = 0;
+  var out = {}, n = 0, dropped = 0, fixedRuns = 0;
   var push = function(lad, p, d, rec){
     var a = (((out[lad] = out[lad] || {})[p] = out[lad][p] || {})[d] = out[lad][p][d] || []);
     a.push(rec);
@@ -4654,9 +4665,24 @@ function nsReadRuns_(v, bad){
     if (h['event_date'] != null && bad && bad[nsDateKey_(r[h['event_date']])]){ dropped++; continue; }
     var w = num(r[h['player_days']]);
     if (!(w > 0)) continue;
-    var runs = String(r[h['runs']] == null ? '' : r[h['runs']]).split(/[,;\s]+/)
+    var rawRuns = r[h['runs']];
+    var runs = String(rawRuns == null ? '' : rawRuns).split(/[,;\s]+/)
       .map(function(x){ return parseFloat(x); }).filter(function(x){ return x > 0; });
-    var rec = { w: w, runs: runs };
+    // D121: '1,100' (a run of 1, then one of 100) is pushed into Sheets as the NUMBER 1100 - the D113c defect of
+    // data_rr_runs. A numeric cell of 1,000+ that does not equal the row's own wins is split back into its
+    // 3-digit groups, kept only when they then add up to the wins (109 rows on INITIATIVE (3), all on days of
+    // 100+ wins: left as they were, each read as one run long enough to clear every round of its ladder).
+    if (NS_RUNS_FIX_MERGED && typeof rawRuns === 'number' && rawRuns >= 1000 && Math.floor(rawRuns) === rawRuns &&
+        h['wins'] != null && Math.abs(rawRuns - num(r[h['wins']])) > 0.5){
+      var grp = [], nn = rawRuns;
+      while (nn >= 1000){ grp.unshift(nn % 1000); nn = Math.floor(nn / 1000); }
+      grp.unshift(nn);
+      var gs = 0; grp.forEach(function(x){ gs += x; });
+      if (Math.abs(gs - num(r[h['wins']])) <= 0.5){ runs = grp.filter(function(x){ return x > 0; }); fixedRuns++; }
+    }
+    // levels / wins of the day: read by the play-by-play, which plays a sampled day as one of these rows
+    var rec = { w: w, runs: runs, levels: (h['levels'] != null) ? num(r[h['levels']]) : 0,
+                wins: (h['wins'] != null) ? num(r[h['wins']]) : 0 };
     var lad = segCanon_(r[h['ladder']]);
     var pay = (h['payer_flag'] != null) ? String(r[h['payer_flag']] || '').trim().toUpperCase() : 'ALL';
     var t = (h['day_type'] != null) ? String(r[h['day_type']] || '').trim().toLowerCase() : '';
@@ -4668,6 +4694,8 @@ function nsReadRuns_(v, bad){
   if (!n) return null;
   if (dropped) nsNote_('runs-cut', NS_RUNS_SHEET + ': ' + dropped + ' rows on dates ' + NS_PERDAY_SHEET +
                        ' flags (a round with more claims than active players) are left out.');
+  if (fixedRuns) nsNote_('runs-merged', NS_RUNS_SHEET + ': ' + fixedRuns + ' rows whose runs Sheets read as one number ' +
+                         '(1,100 -> 1100) were split back into their runs. Ask for the runs column as TEXT.');
   return out;
 }
 /** D111: the replay rows of the LADDER a segment plays (its config labels), or null. */

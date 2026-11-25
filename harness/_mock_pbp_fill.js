@@ -1,5 +1,5 @@
 // D120 gates: the play-by-play SHEET VIEW (EcoGainsSim_PBP.gs pbpDay_ / pbpFill_) on the builder's own frame.
-//   node harness/_mock_pbp_fill.js [--data v3z10]
+//   node harness/_mock_pbp_fill.js [--data v3z11]   (v3z11 = LiveOpsCal_INITIATIVE (3): the full data_ns_runs pull; v3z10 = (1), a 50-row preview)
 // The frame is display/EcoGainsSim_PlybyPly_v7.xlsx as dumped by harness/_dump_display_formulas.py (re-run that
 // after changing builders/_build_pbp_v7.py), mounted as the workbook's EcoGainsSim_PlybyPly sheet.
 //   P  builder parity: the labels the fill looks for, the three header rows, the chart block, the JSON spec
@@ -10,9 +10,10 @@
 //   S  Season Pass tiers on the player's own SPT;  N  Night Sky checkpoint replay;  B  leaderboards
 //   L  ladders of the calendar's side (base on cal_curr), Photoshoot's requirement axis, the Bomb proxy,
 //      a config sheet the workbook lacks
+//   T  a Sampled day is a real player-day of data_ns_runs (D121)
 //   X  the legacy spill and the sheet view are one simulation;  Z  Fill all sims / namespace
 const fs = require('fs'), path = require('path');
-if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z10');
+if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z11');
 const CARDS = fs.readFileSync(path.join(__dirname, '_mock_cards.js'), 'utf8');
 const PRELUDE = CARDS.slice(0, CARDS.indexOf('// ---------------------------------------------------------------- 1. PackConfig reader'));
 const ENG = f => fs.readFileSync(path.join(__dirname, '..', 'engine', f), 'utf8');
@@ -389,6 +390,61 @@ function TEST(){
     mount(); setInputs(Object.assign({}, A0, { 'Luck': 'p99' }));
     const Rb = pbpFill_({}); gate('F19 a bad input is named, not thrown', !Rb.ok && /luck must be/.test(Rb.msg), Rb.msg);
   }
+
+  // ================================================================ T: the sampled day is a real player-day (D121)
+  if (data['data_ns_runs'] && nsRunsFor_('20-39', 'NONPAYER', 'weekday')){
+    const sig = (levels, runs) => levels + '|' + runs.join(',');
+    const runsOf = (plays) => { const out = []; let cur = 0; plays.forEach(pl => { if (pl.win) cur++; else if (cur){ out.push(cur); cur = 0; } }); if (cur) out.push(cur); return out; };
+    let bad = '', nSeen = 0;
+    [['20-39', 'NONPAYER', 9], ['40-99', 'PAYER', 12], ['10-19', 'NONPAYER', 9], ['250+', 'PAYER', 9]].forEach(([seg, payer, dayN]) => {
+      const RN = nsRunsFor_(segCfgRep_(seg, payer, Context.get().ds), payer, isWeekend_(dayN) ? 'weekend' : 'weekday');
+      if (!RN){ bad = bad || 'no rows for ' + seg; return; }
+      const have = {}; RN.list.forEach(r => { have[sig(Math.max(r.levels, r.wins + Math.max(0, r.runs.length - 1), 1), r.runs)] = true; });
+      for (let sd = 1; sd <= 30; sd++){
+        const sm = pbpSimulate_(pbpArgs_('cal_new', dayN, seg, payer, 'Sampled', 'p50', sd, 0, 0));
+        const rr = runsOf(sm.plays), wins = sm.plays.filter(x => x.win).length; nSeen++;
+        if (!sm.trace) bad = bad || `${seg} seed ${sd}: no trace`;
+        else if (!have[sig(sm.plays.length, rr)]) bad = bad || `${seg} seed ${sd}: ${sm.plays.length} plays, runs ${rr} is no row of the sheet`;
+        else if (wins !== sm.trace.wins || sm.plays.length - wins !== sm.trace.levels - sm.trace.wins) bad = bad || `${seg} seed ${sd}: wins / losses`;
+      }
+    });
+    gate('T1 a Sampled day is one row of data_ns_runs for the ladder the segment plays, its payer and day type: its levels, its wins, its runs in order (' + nSeen + ' days; 10-19 arrives as a date, 250+ plays the 100+ ladder)', !bad && nSeen === 120, bad);
+    // drawn by player-days: the sampled days' mean levels and round-1 clears follow the sheet's weighted figures
+    {
+      const seg = '20-39', payer = 'NONPAYER', dayN = 9, M = 1500, RN = nsRunsFor_(seg, payer, 'weekday');
+      let W = 0, L = 0; RN.list.forEach(r => { W += r.w; L += r.w * r.levels; });
+      const lad = nsLadderForDay_(seg, dayN), want = nsReplayP_(RN, lad);
+      let lv = 0, c1 = 0;
+      for (let sd = 1; sd <= M; sd++){ const sm = pbpSimulate_(pbpArgs_('cal_new', dayN, seg, payer, 'Sampled', 'p50', sd, 0, 0)); lv += sm.plays.length; const ev = sm.active.filter(x => x.family === 'nightsky')[0]; if (ev.cleared >= 1) c1++; }
+      gate('T2 days are drawn by their player-days: mean levels ' + (lv / M).toFixed(1) + ' vs the sheet\'s ' + (L / W).toFixed(1) + ', Night Sky round 1 cleared on ' + (100 * c1 / M).toFixed(1) + '% of days vs the replay\'s ' + (100 * want[0]).toFixed(1) + '% (' + M + ' seeds)',
+           Math.abs(lv / M - L / W) < 0.06 * (L / W) && Math.abs(c1 / M - want[0]) < 0.04);
+    }
+    {
+      const a1 = pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Sampled', 'p50', 32, 40, 0), s1 = pbpSimulate_(a1);
+      gate('T3 Levels Played typed = the chain: that many plays, and the profile line says so', !s1.trace && s1.plays.length === 40 && /Levels Played/.test(s1.traceRow[2]) && s1.traceRow[1] === '2-state chain', s1.traceRow.join(' | '));
+      const keep = data['data_ns_runs'];
+      const sigDay = (sm) => sm.plays.map(x => x.win ? 'W' : 'L').join('');
+      const on = [1, 2, 3, 4, 5].map(sd => sigDay(pbpSimulate_(pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Sampled', 'p50', sd, 0, 0))));
+      const ex0 = sigDay(pbpSimulate_(pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Expected', 'p50', 1, 0, 0)));
+      PBP_RUNS_TRACE = false;
+      const off = [1, 2, 3, 4, 5].map(sd => sigDay(pbpSimulate_(pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Sampled', 'p50', sd, 0, 0))));
+      PBP_RUNS_TRACE = true;
+      delete data['data_ns_runs']; reload();
+      const none = [1, 2, 3, 4, 5].map(sd => sigDay(pbpSimulate_(pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Sampled', 'p50', sd, 0, 0))));
+      const ex1 = sigDay(pbpSimulate_(pbpArgs_('cal_new', 9, '20-39', 'NONPAYER', 'Expected', 'p50', 1, 0, 0)));
+      data['data_ns_runs'] = keep; reload();
+      gate('T4 PBP_RUNS_TRACE = false is the chain a workbook without data_ns_runs gets, play for play; with the sheet the days differ', JSON.stringify(off) === JSON.stringify(none) && JSON.stringify(on) !== JSON.stringify(off));
+      gate('T5 Expected mode does not read the runs sheet (the same representative day with and without it)', ex0 === ex1);
+    }
+    {
+      const Rt = fill(), Lp = pbpLocate_(S());
+      const r1 = [at(Lp.profile + 2, 1), at(Lp.profile + 2, 2), String(at(Lp.profile + 2, 3))];
+      const Re = fill({ 'Mode': 'Expected' }), r2 = [at(Lp.profile + 2, 1), at(Lp.profile + 2, 2)];
+      gate('T6 the Player Profile\'s first line names where the day\'s plays came from (a real player-day with its ladder, shapes, levels, wins and runs; the representative day in Expected mode)',
+           Rt.ok && Re.ok && r1[0] === 'The day\'s plays' && r1[1] === 'a real player-day' && /data_ns_runs, ladder 20-39 \/ NONPAYER \/ weekdays: one of \d+ day shapes/.test(r1[2]) &&
+           r2[1] === 'representative day' && at(Lp.profile + 3, 1) === 'Attempts / active day', r1.join(' | ').slice(0, 300));
+    }
+  } else say('     (no data_ns_runs rows for 20-39 in this dump: the T gates - a sampled day is a real player-day - are skipped)');
 
   // ================================================================ Z: Fill all sims, namespace
   {

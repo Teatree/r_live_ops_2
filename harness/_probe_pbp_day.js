@@ -1,8 +1,8 @@
 // D120: one play-by-play day as the sheet view sees it (pbpDay_), printed as text.
-//   node harness/_probe_pbp_day.js [--data v3z10] [--cal cal_new] [--day 9] [--seg 20-39] [--payer NONPAYER]
+//   node harness/_probe_pbp_day.js [--data v3z11] [--cal cal_new] [--day 9] [--seg 20-39] [--payer NONPAYER]
 //                                  [--mode Sampled] [--luck p50] [--seed 32] [--noalbum] [--rows 60]
 const fs = require('fs'), path = require('path');
-if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z10');
+if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z11');
 const CARDS = fs.readFileSync(path.join(__dirname, '_mock_cards.js'), 'utf8');
 const PRELUDE = CARDS.slice(0, CARDS.indexOf('// ---------------------------------------------------------------- 1. PackConfig reader'));
 const PBP = fs.readFileSync(path.join(__dirname, '..', 'engine', 'EcoGainsSim_PBP.gs'), 'utf8');

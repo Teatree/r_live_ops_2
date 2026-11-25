@@ -147,6 +147,8 @@ SHEETS = [
     'data_ns_runs',
     # D113 (2026-11-19): River Rush - the Ri config sheet and its pull (PROMPT_rr_data.md; absent until it lands)
     'Ri', 'Ri_v2', 'data_rr_runs', 'data_rr_days', 'data_rr_places', 'data_rr_picks', 'data_rr_gains',
+    # D122 (2026-11-26): the player level-up ladders and their pull (PROMPT_player_level.md; data absent until it lands)
+    'ply_lvl', 'ply_lvl_v2', 'data_ply_lvl', 'data_ply_lvl_table',
 ]
 
 # Sheets that have been REBUILT by a builder but not yet imported into the live workbook. The

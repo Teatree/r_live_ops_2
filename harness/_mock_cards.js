@@ -89,7 +89,10 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
     // LiveOpsCal_INITIATIVE, 2026-11-24: SPT rewards added on HH_v2
     v3z9: '_mockdata_v3z9.json',
     // LiveOpsCal_INITIATIVE (1), 2026-11-24 03:17 change_summary: the workbook the play-by-play rework was measured on
-    v3z10: '_mockdata_v3z10.json' };
+    v3z10: '_mockdata_v3z10.json',
+    // LiveOpsCal_INITIATIVE (3), 2026-11-26: the FULL data_ns_runs pull (56k rows, five ladders - the 10-19 ladder's label
+    // arrived as a date), ply_lvl / ply_lvl_v2 (the player level-up ladders)
+    v3z11: '_mockdata_v3z11.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';

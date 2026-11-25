@@ -2249,8 +2249,12 @@ derived view to drift from its parent, and it keeps working when either side cha
 > **Night Sky.** The ladder of the day (weekday / weekend sheet) on both calendars. Replay: `progress = last cleared
 > requirement at the start of the run + the run`; a loss sets the run to 0. Sampled: a round pays on the play that clears
 > it (`PBP_NS_REPLAY`). Expected: `nsDayRounds_` chance per round, paid at day end when >= 50%; the bar never shows a
-> round the day end does not pay. ⚠ The 2-state chain reproduces the median best run but not its spread, so rounds 2+
-> clear too rarely in Sampled mode (20-39 NONPAYER round 2: 9% of sampled days against the window sim's 23%).
+> round the day end does not pay. On a real player-day (D121) the sampled clears match the replay (20-39 NONPAYER round 2: 23%).
+>
+> **The day's plays (D121).** Sampled: one row of `data_ns_runs` for the ladder the segment plays, its payer and the day's type,
+> drawn by player-days (`pbpRunsDay_`) - its levels, wins and runs of consecutive wins in order; one loss sits between two runs and
+> the remaining losses are dropped at random into the gaps (the pull does not locate them). No rows for the cell, or `Levels Played`
+> typed: the 2-state chain on `data_streaks`' means (median best streak right, spread too narrow). Expected: the representative day.
 >
 > **Leaderboards.** One projected final place per board: the Luck percentile of `position_p25/50/75` read through the
 > DataStore (parent segment, arm filter, proxies), Sampled adds a +/-0.25-quantile jitter on the board's own stream.

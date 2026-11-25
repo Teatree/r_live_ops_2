@@ -58,7 +58,9 @@ function GATES(){
     if (opts.other) rows.push(['Control', 'weekend', '40-99', 'PAYER', 1e6, 1, 1, '9999']);
     return { values: rows, merges: [] };
   };
-  const R0 = rowsOf();
+  // the 'no sheet' reference: on a dump that carries a real data_ns_runs (LiveOpsCal_INITIATIVE (3)) it has to be
+  // taken with that sheet REMOVED - it was read with the real sheet present and R0 then compared two different things
+  const R0 = (() => { const s0 = snapAll(); delete data['data_ns_runs']; const o = rowsOf(); restore(s0); return o; })();
 
   // R0: NS_RUNS_READ = false with the sheet = no sheet (D110 bit for bit); true moves the rows
   {
@@ -180,6 +182,33 @@ function GATES(){
     gate('R9: ECOGAINS_NS_REPLAY lists every round of the sheet\'s 40-99 block at the engine\'s own chances; without the sheet it says so',
       rows40.length === lad.length && rows40.every((r, k) => r[iP] === want[k]) && none.length === 1 && /No data_ns_runs/.test(none[0][0]),
       t.length - 1 + ' rounds on NS_v2');
+  }
+  {
+    // R10 (D121): a ladder label Sheets turned into a DATE ('10-19' -> 19 October) is read back as 10-19
+    const snap = snapAll();
+    data['data_ns_runs'] = runsSheet(); const ref = rowsOf(), n0 = (nsRunsFor_('10-19', 'NONPAYER', 'weekday') || { list: [] }).list.length;
+    const asText = clone(data['data_ns_runs']); asText.values.forEach(r => { if (r[2] === '10-19') r[2] = '2026-10-19 00:00:00'; });
+    data['data_ns_runs'] = asText; const got = rowsOf(), n1 = (nsRunsFor_('10-19', 'NONPAYER', 'weekday') || { list: [] }).list.length;
+    const asDate = segCanon_(new Date(2026, 9, 19)), other = [segCanon_('2026-10-19'), segCanon_('20-39'), segCanon_('B. 1-9'), segCanon_('100+'), segCanon_('2026-13-45 00:00:00 x')];
+    SEG_DATE_LABELS = false; fresh(); const off = nsRunsFor_('10-19', 'NONPAYER', 'weekday'); SEG_DATE_LABELS = true;
+    restore(snap);
+    gate('R10: a 10-19 ladder that arrived as the date 2026-10-19 (text or Date) is the 10-19 ladder: same rows, same Night Sky; other labels untouched; flag off = no rows',
+      n0 > 0 && n1 === n0 && cells.every(([sg, py]) => sameRow(got[sg + '|' + py], ref[sg + '|' + py])) && asDate === '10-19' &&
+      JSON.stringify(other) === JSON.stringify(['10-19', '20-39', '0-9', '100-249', '2026-13-45 00:00:00 x']) && !off, n0 + ' / ' + n1 + ' rows, ' + asDate + ', ' + other.join(' '));
+  }
+  {
+    // R11 (D121): a runs cell Sheets merged into one number ('1,100' -> 1100) is split back when it then adds up to wins
+    const snap = snapAll();
+    const hand = (runsCell, wins) => ({ values: [['config_arm', 'day_type', 'ladder', 'payer_flag', 'player_days', 'levels', 'wins', 'runs'],
+      ['Variant A (Dream Album)', 'weekday', '40-99', 'NONPAYER', 1, wins + 5, wins, runsCell]], merges: [] });
+    const read = (runsCell, wins) => { data['data_ns_runs'] = hand(runsCell, wins); fresh(); const RN = nsRunsFor_('40-99', 'NONPAYER', 'weekday'); return RN ? RN.list[0] : null; };
+    const a = read(1100, 101), b = read(12100101, 213), c = read(1100, 1100), d = read(1100, 500), e = read('1,100', 101);
+    NS_RUNS_FIX_MERGED = false; const f = read(1100, 101); NS_RUNS_FIX_MERGED = true;
+    restore(snap);
+    gate('R11: runs 1100 with wins 101 = runs [1, 100]; 12100101 with 213 = [12, 100, 101]; a real run of 1100 and a number that does not add up stay; the day\'s levels and wins are kept; flag off = as read',
+      a && JSON.stringify(a.runs) === '[1,100]' && JSON.stringify(b.runs) === '[12,100,101]' && JSON.stringify(c.runs) === '[1100]' &&
+      JSON.stringify(d.runs) === '[1100]' && JSON.stringify(e.runs) === '[1,100]' && a.levels === 106 && a.wins === 101 && JSON.stringify(f.runs) === '[1100]',
+      [a, b, c, d, e, f].map(x => x && JSON.stringify(x.runs)).join(' '));
   }
   restore(SNAP0);
   say('\n' + pass + ' passed, ' + fail + ' failed');
