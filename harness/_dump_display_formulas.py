@@ -25,11 +25,16 @@ DISPLAY = os.path.join(ROOT, 'display')
 OUT = os.path.join(ROOT, 'harness', '_display_formulas.json')
 
 # file -> the sheet name the engine knows it by (the xlsx may carry the builder's own title)
+# D120: the play-by-play has two entries. v6 (three custom-function spills, archived) stays as the fixture of
+# the layout SimFill still fills on a workbook that has not imported v7; v7 (the menu-run frame) is mounted by
+# harness/_mock_pbp_fill.js under its alias - both sheets are titled EcoGainsSim_PlybyPly. A file missing from
+# display/ is looked for in archive/. trim: drop the trailing rows that hold no value (v7 pre-styles ~1000).
 FILES = [
-    ('EcoGainsSim_HC_v4.xlsx', None),
-    ('EcoGainsSim_Daily_v3.xlsx', None),
-    ('ToF_v1.xlsx', None),
-    ('EcoGainsSim_PlybyPly_v6.xlsx', None),
+    ('EcoGainsSim_HC_v4.xlsx', None, False),
+    ('EcoGainsSim_Daily_v3.xlsx', None, False),
+    ('ToF_v1.xlsx', None, False),
+    ('EcoGainsSim_PlybyPly_v6.xlsx', None, False),
+    ('EcoGainsSim_PlybyPly_v7.xlsx', 'EcoGainsSim_PlybyPly_v7', True),
 ]
 
 
@@ -43,8 +48,10 @@ def cell_value(v):
 
 def main():
     out = {}
-    for fname, alias in FILES:
+    for fname, alias, trim in FILES:
         path = os.path.join(DISPLAY, fname)
+        if not os.path.exists(path):
+            path = os.path.join(ROOT, 'archive', fname)
         if not os.path.exists(path):
             print('MISSING display file:', fname)
             continue
@@ -66,6 +73,9 @@ def main():
                     else:
                         row.append(cell_value(v))
                 values.append(row)
+            if trim:
+                while values and all(x == '' for x in values[-1]):
+                    values.pop()
             out[name] = {'file': fname, 'values': values, 'formulas': formulas,
                          'max_rows': max_r, 'max_cols': max_c}
             n_eco = sum(1 for f in formulas.values() if 'ECOGAINS' in f.upper())
