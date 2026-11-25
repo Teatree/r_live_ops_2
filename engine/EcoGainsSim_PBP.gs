@@ -1455,7 +1455,7 @@ function pbpFill_(opts){
   grid.push(tl);
   grid.push(blank());
   var notesTop = top + grid.length;                           // 1-based row of the notes bar
-  var nb = blank(); nb[0] = PBP_SPEC.bars.notes + ' (model: SIMULATION_METHODOLOGY.md par. 14)';
+  var nb = blank(); nb[0] = PBP_SPEC.bars.notes + ' (model: SIMULATION_METHODOLOGY.md par. 12)';
   grid.push(nb);
   var noteLines = PBP_NOTES.concat(day.notes.map(function(x, k){ return 'TODAY ' + (k + 1) + '. ' + x; }));
   noteLines.forEach(function(t){ var ln = blank(); ln[0] = t; grid.push(ln); });
