@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D113  2026-11-19';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D120  2026-11-25';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -7851,7 +7851,7 @@ function ECOGAINS_BUILD(nonce){
   }
 
   rows.push(['--- build stamps (which COPY of each file won) ---', '', '', '']);
-  ['ENGINE_BUILD', 'CARDSIM_BUILD', 'DAILY_BUILD', 'SPS_BUILD', 'CHANGESUM_BUILD', 'SIMFILL_BUILD', 'KITEX_BUILD', 'RRX_BUILD'].forEach(function(v){
+  ['ENGINE_BUILD', 'CARDSIM_BUILD', 'DAILY_BUILD', 'SPS_BUILD', 'CHANGESUM_BUILD', 'SIMFILL_BUILD', 'KITEX_BUILD', 'RRX_BUILD', 'PBP_BUILD'].forEach(function(v){
     rows.push([v, has(v) ? eval(v) : 'NOT IN THIS PROJECT', '', has(v) ? '' : 'NO']);
   });
 
@@ -7873,6 +7873,10 @@ function ECOGAINS_BUILD(nonce){
   row('Sim per Segment partition is total (D36)', has('spsGroupOf_'), true);
   row('ToF is in the refresh list (D35)', REFRESH_SHEETS.indexOf('ToF') >= 0, true);
   row('categories (D102: Mighty Ice Cream appended)', CATEGORY_ORDER.length, 30);
+  // D120: the play-by-play is a menu run that opens the day's envelopes with the card sim's own routine
+  row('play-by-play is the menu run (D120)', has('pbpFill_') && has('pbpDay_'), true);
+  row('card season can stop before a day (D120)', has('runOneCardSeason_') && src('runOneCardSeason_').indexOf('stopBeforeDay') >= 0, true);
+  row('River Rush hands the play-by-play its round bar (D120)', has('rrPbpOn_') && src('rrPbpOn_').indexOf('barAt') >= 0, true);
 
   rows.push(['--- if any row says NO ---', '', '', '']);
   rows.push(['1. re-paste that file, then reload the spreadsheet tab', '', '', '']);
@@ -7901,6 +7905,7 @@ function onOpen(){
     .addItem('Fill change summary', 'fillChangeSummary')     // ChangeSummary.gs (D85)
     .addItem('Compute export scale', 'fillExportScale')      // D87: the per-event export scale table
     .addItem('Fill River Rush local sim', 'fillRiverRushLocalSim')   // RiverRush.gs (D115): Ri / Ri_v2 AI6 + AI16, values
+    .addItem('Fill play-by-play', 'fillPlayByPlay')                   // EcoGainsSim_PBP.gs (D120): one player-day, values + bars
     // D52 (2026-09-10): the answer to "Exceeded maximum execution time (line 0)". A custom
     // function gets 30 seconds and its OWN cold cache, so all 48 ECOGAINS_ formulas rebuild
     // Context + DataStore + every sheet read independently (~2,060 getValues round trips for a
@@ -7952,6 +7957,12 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
 function onEdit(e){
   try {
     var name = e && e.range ? e.range.getSheet().getName() : null;
+    // D120: the play-by-play holds values - an edit of one of its inputs (column B), or of a sheet the engine
+    // reads, marks its stamp STALE until EcoGainsSim > Fill play-by-play is run again
+    if (name && typeof pbpMarkStale_ === 'function' && typeof PBP_SHEET !== 'undefined'){
+      if (name === PBP_SHEET){ pbpMarkStale_(e.range, null); return; }
+      if (REFRESH_WATCH.indexOf(name) !== -1) pbpMarkStale_(null, name);
+    }
     if (name && REFRESH_WATCH.indexOf(name) === -1) return;
     // D88: the change summary holds values - mark it STALE whatever AUTO_REFRESH says
     if (name && typeof csMarkStale_ === 'function') csMarkStale_(name);

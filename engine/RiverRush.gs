@@ -32,7 +32,7 @@
  * NOT modelled: a ladder edit changing how much people play, +5 moves bought to save a round, two players taking
  * the same bundle (design doc edge case 1).
  ************************************************************************************************/
-var RRX_BUILD = 'RiverRush.gs D118  2026-11-23';
+var RRX_BUILD = 'RiverRush.gs D120  2026-11-25';
 var RR_SHEET = 'Ri', RR_ASRAN_LABEL = 'AS RAN';
 // D115: Ri is the current config, Ri_v2 (when the workbook has one) the redesign's - the base / _v2 rule of every other
 // source. RR_SHEET is the sheet being read right now (rrOn_ switches it); every config memo is keyed by it.
@@ -796,24 +796,37 @@ function rrPbpOn_(seg, payer, k, plays, sampled, luck, rng){
                              (slot >= 0 ? ', bundle ' + (slot + 1) + ' (' + (sampled ? 'drawn' : 'most likely') + ', ' +
                                           RR_PICK_RATIO + 'x rule)' : ', nothing left') };
   };
+  // D120: the round the player is working on and the wins in a row inside it - the play-by-play's bar.
+  // s0 = at session start, state[n] = after play n (Sampled), e1 = at day end.
+  var barAt = function(pI, pr){
+    return (pI < 0) ? { n: nR, max: true } : { n: lad.rounds[pI].k, done: pr, req: lad.rounds[pI].req };
+  };
+  out.s0 = barAt(posAfter(pick.before), 0);
   if (!sampled){
     var n0 = pick.before;
     pick.seq.forEach(function(posI, j){ if (pick.seq.dayOf[j] === k) out.end.push(claim(posI, ++n0)); });
     out.note = 'the ' + luck + ' participant of day ' + k + ': ' + pick.before + ' rounds before today, ' +
                (pick.all - pick.before) + ' today (their measured runs)';
+    out.e1 = barAt(posAfter(n0), 0);
     return out;
   }
   var posI = posAfter(pick.before), startPos = posI, prog = 0, n = pick.before;
+  out.state = [];
   plays.forEach(function(pl){
-    if (posI < 0) return;
-    if (!pl.win){ prog = 0; return; }
-    prog++;
-    if (prog >= lad.rounds[posI].req){
-      var g = claim(posI, ++n); g.n = pl.n; out.play.push(g);
-      prog = 0; posI++;
-      if (posI >= nR) posI = cfg.cycle ? ((lad.lb >= 0) ? lad.lb : 0) : -1;
+    if (posI >= 0){
+      if (!pl.win) prog = 0;
+      else {
+        prog++;
+        if (prog >= lad.rounds[posI].req){
+          var g = claim(posI, ++n); g.n = pl.n; out.play.push(g);
+          prog = 0; posI++;
+          if (posI >= nR) posI = cfg.cycle ? ((lad.lb >= 0) ? lad.lb : 0) : -1;
+        }
+      }
     }
+    out.state[pl.n] = barAt(posI, prog);
   });
+  out.e1 = barAt(posI, prog);
   out.note = 'starts at round ' + (startPos >= 0 ? lad.rounds[startPos].k : '-') + ' (' + pick.before +
              ' cleared before today, ' + luck + '); a loss sends the trace back to the start of the round';
   return out;

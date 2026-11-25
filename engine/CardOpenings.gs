@@ -73,7 +73,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var CARDSIM_BUILD = 'CardOpenings.gs     D97  2026-11-06';
+var CARDSIM_BUILD = 'CardOpenings.gs     D120 2026-11-25';
 
 
 var SHEET_SIM   = 'Col_Cards_Daily';   // renamed from 'SimOutput' 2026-08-18
@@ -1267,8 +1267,12 @@ function planCats_(plan){
 }
 
 /** One player's 33-day season. Pure: no sheet reads, no sheet writes, no Math.random - the seed
- *  fully determines the result. */
-function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
+ *  fully determines the result.
+ *  D120 (2026-11-25): opts.stopBeforeDay = d plays days 1..d-1 only and hands back `resume` - the season as it
+ *  stands on the morning of day d, with the core's OWN open routine (resume.open / resume.sweep) so the
+ *  play-by-play can open that day's envelopes under exactly these rules (pool, weights, pity, guarantees, the
+ *  chest purchase rule) instead of a second copy of them. No opts = the season as before, bit for bit. */
+function runOneCardSeason_(seg, payer, seed, cfg, cat, pre, opts){
   var CARDS_PER_SET = cfg.cardsPerSet;
   var ALBUM_NAMES   = cfg.albumNames;
 
@@ -1969,11 +1973,13 @@ function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
   // by cost DESCENDING, so the first affordable entry is that chest - 380 stars becomes Gold + one
   // Bronze rather than three Silvers, which is both how a player treats a premium chest and the
   // choice that leaves the smallest remainder. Returns false when nothing is affordable.
+  var chestHook = null;                                     // D120: set only by resume.open / resume.sweep
   function buyOneChest(day, output, why) {
     var chest = null;
     for (var i = 0; i < cfg.chests.length; i++)
       if (balance >= cfg.chests[i].cost){ chest = cfg.chests[i]; break; }
     if (!chest) return false;
+    if (chestHook) chestHook.before();                      // D120: the play-by-play attributes each chest's rewards
     balance    -= chest.cost;
     starsSpent += chest.cost;
     var row = openPack(chest.rewardPack, chest.tier + ' Chest Opened - ' + chest.rewardPack, day,
@@ -1987,6 +1993,7 @@ function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
     chestsByTier[chest.tier] = num(chestsByTier[chest.tier]) + 1;
     chestsBought++;
     output.push(row);
+    if (chestHook) chestHook.after(row, chest);
     return true;
   }
 
@@ -2412,7 +2419,9 @@ function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
   // discretised by a carry. Adding them would double-count, which is why pre.tofTickets EXCLUDES
   // every category the plan covers.
   var tofCum = 0;
+  var stopDay = (opts && opts.stopBeforeDay >= 1) ? Math.round(opts.stopBeforeDay) : 0;   // D120
   for (var day = 1; day <= SEASON_DAYS; day++){
+    if (stopDay && day >= stopDay) break;                   // D120: the morning of day d
     var rowsBefore = output.length;
     tofCum = num(tofCumByDay[day - 1]);
 
@@ -2481,6 +2490,72 @@ function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
 
 
 
+  // ---- D120: THE SEASON ON THE MORNING OF DAY d, WITH ITS OWN OPEN ROUTINE ---------------------
+  // What the play-by-play needs to continue this player's album through one day of its own: the
+  // state (album, sets, stars, the set closest to done) and openPack itself. Every open goes through
+  // the routine above - rarity weights, pity counters carried across envelopes, guarantees, the pool
+  // as depleted so far - and through tryBuyChests' purchase rule, one chest at a time so each
+  // chest's cards and rewards can be attributed to its own row. The reward a set or an album
+  // completion pays is returned as the DIFFERENCE it made to setRewardGains / albumRewardGains.
+  var resume = null;
+  if (stopDay){
+    var gainsClone_ = function(g){ var o = {}; for (var k0 in g) o[k0] = num(g[k0]); return o; };
+    var gainsDiff_ = function(now, was){
+      var o = {}, any = false;
+      for (var k1 in now){ var dlt = num(now[k1]) - num(was[k1]); if (dlt > 1e-9){ o[k1] = dlt; any = true; } }
+      return any ? o : null;
+    };
+    var tracked_ = function(fn){
+      var events = [], s0 = gainsClone_(setRewardGains), a0 = gainsClone_(albumRewardGains);
+      var close = function(row, chest){
+        events.push({ row: row, chest: chest || null, setRew: gainsDiff_(setRewardGains, s0),
+                      albumRew: gainsDiff_(albumRewardGains, a0) });
+        s0 = gainsClone_(setRewardGains); a0 = gainsClone_(albumRewardGains);
+      };
+      chestHook = { before: function(){}, after: close };
+      try { fn(close); } finally { chestHook = null; }
+      return events;
+    };
+    resume = {
+      day: stopDay,
+      /** Opens one envelope on the stop day, then lets the chest rule buy (as the day walk does after
+       *  every pack). Returns [{row, chest, setRew, albumRew}] - row in LOG_COLS order. */
+      open: function(packName, source, detail){
+        return tracked_(function(close){
+          var row = openPack(packName, source, stopDay, detail);
+          if (!row) return;
+          close(row, null);
+          var tmp = [];
+          tryBuyChests(stopDay, tmp);
+        });
+      },
+      /** The end-of-season spend-down, when the stop day is the album's last day (the day walk's rule). */
+      sweep: function(){
+        if (!(CHEST_SWEEP && SEASON_CUTOFF && stopDay === SEASON_LAST_DAY)) return [];
+        return tracked_(function(){ var tmp = []; sweepChests(stopDay, tmp); });
+      },
+      state: function(){
+        var best = null;
+        for (var sn in cardKeysBySet){
+          if (setsCompletedInAlbum[sn]) continue;
+          var keys = cardKeysBySet[sn] || [], have = 0;
+          for (var q = 0; q < keys.length; q++) if (owned(keys[q])) have++;
+          if (!keys.length) continue;
+          if (!best || have > best.owned || (have === best.owned && +sn < +best.set))
+            best = { set: sn, owned: have, size: keys.length };
+        }
+        var played = 0;
+        for (var pd = 1; pd < stopDay; pd++) if (playedOn[pd]) played++;
+        return { album: ALBUM_NAMES[albumIdx], albumIdx: albumIdx, balance: balance,
+                 owned: collectionSize, totalUnique: totalUnique,
+                 setsDone: countKeys_(setsCompletedInAlbum), setsInAlbum: countKeys_(cardKeysBySet),
+                 bestSet: best, packs: packsOpenedTotal, cards: totalCardsDrawn,
+                 setsTotal: setsCompletedTotal, playedBefore: played, playsToday: !!playedOn[stopDay],
+                 inSeason: !SEASON_CUTOFF || stopDay <= SEASON_LAST_DAY };
+      }
+    };
+  }
+
   // ---- CLOSE THE STAR CHAIN, and roll the ledger up per tier --------------------------------
   // See the block comment on packLedger. chestDirect is the reward credit that landed on packs
   // bought with stars; chestStars is the stars those same packs paid back in duplicates. A star
@@ -2533,6 +2608,7 @@ function runOneCardSeason_(seg, payer, seed, cfg, cat, pre){
     tofStageMean: (tofRuns > 0) ? tofStageSum / tofRuns : 0,
     tofCoinsSpent: tofCoinsSpent, tofContinues: tofContinues, tofWallet: tofWallet0,
     chestsBought: chestsBought, chestsByTier: chestsByTier,
+    resume: resume,                         // D120: null unless opts.stopBeforeDay
     spTier: spTierOwn,                      // D79: this player's own Season Pass tier (null: cohort's)
     grantsBy: grantsBy,                     // D89: the calibration pass's tally (null otherwise)
     // How many of the 33 days this player opened the game. Drawn once per day above (D32) and used

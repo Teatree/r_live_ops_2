@@ -198,7 +198,8 @@ function GATES(){
       det = rg.map(x => x.p.toFixed(3)).join(' ');
     } catch (e) { det = 'rungs threw ' + e.message; }
     try {
-      const L = pbpMsLadder_(PBP_EVENTS['Hatchling Hideaway'], '40-99');
+      // D120: the play-by-play reads the collection ladder through the engine's spec (pbpCollLadder_)
+      const L = pbpCollLadder_({ collSpec: COLL_R_SPECS[CAT], cfg: 'HH_v2' }, '40-99', false).ladder;
       pbpOk = L.length === 5 && L.every(x => num(x.rew['2-star Pack']) === 2);
     } catch (e) { det += ' / pbp threw ' + e.message; }
     restore(SNAP0);

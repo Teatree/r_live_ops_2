@@ -402,8 +402,9 @@ function GATES() {
       let got = '', gotPlain = '';
       try {
         const a = { day: 1, seg: seg, payer: payer, luck: 'p50', cal: CAL_NEW };
-        got = pbpEventState_(sp, lane, { start: 1, dur: 2, days: [1, 2], variant: '2d' }, a, c, {}, 1).spec.cfg;
-        gotPlain = pbpEventState_(sp, lane, { start: 1, dur: 3, days: [1, 2, 3] }, a, c, {}, 1).spec.cfg;
+        // D120: the sheet the instance reads is ev.cfg (the side's sheet off the engine's spec); spec.cfg is the lane's default
+        got = pbpEventState_(sp, lane, { start: 1, dur: 2, days: [1, 2], variant: '2d' }, a, c, {}, 1).cfg;
+        gotPlain = pbpEventState_(sp, lane, { start: 1, dur: 3, days: [1, 2, 3] }, a, c, {}, 1).cfg;
       } catch (e) { got = 'threw ' + e.message; }
       check('D73: the play-by-play view reads Ki_2d_v2 for a 2-day instance and Ki_v2 for a 3-day one', got === 'Ki_2d_v2' && gotPlain === sp.cfg, got + ' / ' + gotPlain);
     }
@@ -468,7 +469,7 @@ function GATES() {
       eval(fs.readFileSync(ENGINE('EcoGainsSim_PBP.gs'), 'utf8'));
       let got = '';
       try { got = pbpEventState_(PBP_EVENTS[lane], lane, { start: 1, dur: 2, days: [1, 2], variant: '2d|weekend' },
-              { day: 1, seg: seg, payer: payer, luck: 'p50', cal: CAL_NEW }, c4, {}, 1).spec.cfg; } catch (e) { got = 'threw ' + e.message; }
+              { day: 1, seg: seg, payer: payer, luck: 'p50', cal: CAL_NEW }, c4, {}, 1).cfg; } catch (e) { got = 'threw ' + e.message; }
       check('D99: the play-by-play view reads Ki_2d_v2_weekend for a weekend 2-day instance', got === 'Ki_2d_v2_weekend', got);
       data['cal_parsed'] = JSON.parse(snapCP);
       if (snapW) data['Ki_2d_v2_weekend'] = snapW; else delete data['Ki_2d_v2_weekend'];

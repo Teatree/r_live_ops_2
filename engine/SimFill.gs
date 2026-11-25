@@ -72,7 +72,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD() like every other engine file.
-var SIMFILL_BUILD = 'SimFill.gs          D112 2026-11-19';
+var SIMFILL_BUILD = 'SimFill.gs          D120 2026-11-25';
 
 /**
  * The sheets to scan. REFRESH_SHEETS (EcoGainsSim_v4.gs) is the list refreshSims_ already
@@ -653,9 +653,25 @@ function simFillLayoutAnchors_(sheetName, v, maxRows, maxCols){
  * and do nothing - which looks exactly like success. The snapshots are the memory of where the
  * formulas were.
  */
+/** D120: true when `sh` is the play-by-play sheet in its MENU-RUN layout (EcoGainsSim_PBP.gs pbpFill_). */
+function simFillIsMenuPbp_(sh, sheetName){
+  if (typeof pbpIsNewLayout_ !== 'function' || typeof PBP_SHEET === 'undefined' || sheetName !== PBP_SHEET || !sh) return false;
+  try { return pbpIsNewLayout_(sh.getDataRange().getValues()); } catch (e){ return false; }
+}
 function simFillAnchors_(ss, sheetName, props, notes, dropped){
   var sh = ss.getSheetByName(sheetName);
   if (!sh) return [];
+  // D120: the menu-run play-by-play has no anchors - Fill all sims calls its own fill (step 5) - and the
+  // anchors a v6 sheet left in the document properties (A14 / A23 / A52) must never be laid over it
+  if (simFillIsMenuPbp_(sh, sheetName)){
+    var tagD = sheetName + ' (the anchors of its old layout)';
+    [SIMFILL_PROP, 'simFormulas.'].forEach(function(prefix){
+      if (!props.getProperty(prefix + sheetName)) return;
+      try { props.deleteProperty(prefix + sheetName); } catch (e){}
+      if (dropped && dropped.indexOf(tagD) < 0) dropped.push(tagD);
+    });
+    return [];
+  }
   var found = {}, how = {};                         // "r,c" -> formula text / where it came from
   var grid = sh.getDataRange().getFormulas();
   for (var r = 0; r < grid.length; r++)
@@ -876,6 +892,18 @@ function fillAllSims(){
     }
   }
 
+  // ---- 5. the play-by-play (D120): its own menu run, in the same execution and the same budget ----
+  var pbpLine = '';
+  if (typeof pbpFill_ === 'function' && typeof PBP_SHEET !== 'undefined' && simFillIsMenuPbp_(ss.getSheetByName(PBP_SHEET), PBP_SHEET)){
+    if (new Date().getTime() - t0 > SIMFILL_BUDGET_MS){
+      pbpLine = 'Play-by-play NOT filled: the time budget was used up. Run EcoGainsSim > Fill play-by-play.';
+    } else {
+      simFillSay_('Filling the play-by-play...');
+      try { var pr = pbpFill_({}); pbpLine = pr.ok ? 'Play-by-play filled (' + pr.msg + ').' : 'Play-by-play NOT filled: ' + pr.msg; }
+      catch (e){ pbpLine = 'Play-by-play NOT filled: ' + e; }
+    }
+  }
+
   var secs = ((new Date().getTime() - t0) / 1000).toFixed(1);
   var msg = done.length + ' of ' + jobs.length + ' sim blocks filled as values (' +
             cells.toLocaleString() + ' cells) in ' + secs + 's' +
@@ -890,6 +918,7 @@ function fillAllSims(){
                               skipped.join('; ') : '') +
             (notes.length ? '  --  not located: ' + notes.join('; ') : '') +
             (spsLine ? '  |  ' + spsLine : '') +
+            (pbpLine ? '  |  ' + pbpLine : '') +
             '  |  these blocks no longer follow a config edit - re-run this after every edit. ' +
             'EcoGainsSim > Restore sim formulas puts them back.';
   Logger.log(msg);
@@ -913,6 +942,7 @@ function fillAllSims(){
   if (stoppedAt) lines.push('', 'STOPPED EARLY on the time budget: ' + stoppedAt + '. Run it again to finish.');
   if (notes.length) lines.push('', 'Not located:', '   ' + notes.join('\n   '));
   if (spsLine) lines.push('', spsLine);
+  if (pbpLine) lines.push('', pbpLine);
   // D106: the Night Sky ladder audit (Cum Streak Req as typed vs Streak Req) and rounds priced past the data
   if (typeof nsNotes_ === 'function'){ var nsn = nsNotes_();
     if (nsn.length) lines.push('', 'NIGHT SKY - read these before trusting the Night Sky rows:', '   ' + nsn.join('\n   ')); }
@@ -1078,6 +1108,7 @@ function restoreSimFormulas(){
     if (!raw) return;
     var sh = ss.getSheetByName(name);
     if (!sh) return;
+    if (simFillIsMenuPbp_(sh, name)) return;                // D120: values from its menu run, no formula to restore
     var list;
     try { list = JSON.parse(raw); } catch (e){ return; }
     list.forEach(function(t){

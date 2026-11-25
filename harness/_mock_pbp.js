@@ -112,8 +112,8 @@ const hdr = L[0];
 // D19: the six pack tiers are ordinary ledger resources — present as columns, and payable if a
 // ladder row this session grants one. (They read 0 until pack values are authored on the sheets.)
 check('ledger carries the six pack columns',
-  PACK_RES.every(r => hdr.indexOf(PBP_RES_DISPLAY[r] || r) >= 0),
-  PACK_RES.map(r => `${r}@${hdr.indexOf(PBP_RES_DISPLAY[r] || r)}`).join(' '));
+  PACK_RES.every(r => hdr.indexOf(r) >= 0),
+  PACK_RES.map(r => `${r}@${hdr.indexOf(r)}`).join(' '));
 const bundles = parseBundles(L);
 const DISP = { HC: 'Coins', 'UL Red': 'Unlimited Red', 'UL Chuck': 'Unlimited Chuck',
                'UL Bomb': 'Unlimited Bomb', SPTx2: 'SPT x2' };   // mirrors PBP_RES_DISPLAY
@@ -148,12 +148,20 @@ check('TaD day score == measured target', tadSlot > 0 && Math.abs(L[eIdx][tadSlo
 
 // day-end LB claims (each on its own row inside the E block)
 const eClaims = eBlock(L).map(r => String(r[CLAIMS_COL])).join(' || ');
-check('Kite E claim = below ladder', /Kite Festival.*(below ladder|pays nothing)/.test(eClaims), eClaims);
+// D120: asserted against the LADDER at the reached rank (it froze 'below ladder', which held only while the
+// showcase seed happened to land on a place Ki_v2 does not pay)
+{
+  const lad = pbpPaying_(lbLadder_('Ki_v2', LB_R_SPECS['Kite Festival']));
+  const m = /Kite Festival rank (\d+)( \(below ladder \/ pays nothing\))? -> \{([^}]*)\}/.exec(eClaims);
+  const rank = m ? +m[1] : -1, pays = lad[rank];
+  check('Kite E claim = the Ki_v2 ladder at the reached rank (a place it does not pay says so)',
+        !!m && (pays ? (!m[2] && m[3].length > 0) : (!!m[2] && m[3] === '')), eClaims);
+}
 // Refreshed 2026-08-03: the Race sheet was regenerated from the live server config on
 // 2026-07-10, so the Flash Race ladder pays Coins 10 + SPT 50 at rank 3 (it used to pay Coins 50).
 // Assert against the LADDER, not a baked number, so a future config change can't rot this again.
 {
-  const want = pbpLbLadder_(PBP_EVENTS['Flash Race']);
+  const want = pbpPaying_(lbLadder_('Race_v2', LB_R_SPECS['Flash Race']));   // D120: the engine's own ladder reader
   const m = /Flash Race[^|]*rank (\d+) -> \{([^}]*)\}/.exec(eClaims);
   const rank = m ? +m[1] : -1;
   const paid = m ? m[2] : '';
@@ -261,7 +269,7 @@ if (ffDay) {
 }
 
 // ---------- Night Sky re-wire (NIGHT_SKY_REWIRE_PLAN §4.3 / §5 + NS_SIMULATE switch) ----------
-const nsClaimRows = (ledger) => ledgerBody(ledger).filter(r => /Daily Night Sky Prize m\d+/.test(String(r[CLAIMS_COL])));
+const nsClaimRows = (ledger) => ledgerBody(ledger).filter(r => /Daily Night Sky Prize (m|round )\d+/.test(String(r[CLAIMS_COL])));
 // Gate the SWITCH, not the shipped value (NS_SIMULATE flipped to true in D21 so NS packs flow):
 // force the flag OFF and assert the ledger carries no NS claims.
 const nsSrc = (on) => fs.readFileSync(ENGINE('EcoGainsSim_v4.gs'), 'utf8')
@@ -291,13 +299,43 @@ for (const seg of ['0-9', '10-19', '100+']) {
 }
 check('NS Expected: some segment reaches a milestone (ladder/streak read sane)', nsExpectTotal > 0,
       'total reached across segments=' + nsExpectTotal);
-// Sampled mode: claims == milestones cleared by the trace's best win run x N (honest gate)
+// Sampled mode (D120, the D111 rule): the trace is REPLAYED on the day's ladder - a cleared round is a
+// checkpoint, a loss drops back to the last cleared round - and a round pays on the play that clears it.
+// The replay below is written out independently from the ledger's own WIN / LOSS column.
+const nsReplayCount = (ledger, seg, day) => {
+  const lad = nsLadderForDay_(seg, day).map(ms => ms.req);
+  const pr = ledgerBody(ledger).filter(r => typeof r[0] === 'number' || /^\d+$/.test(String(r[0])));
+  let k = 0, last = 0, base = 0, run = 0; const at = [];
+  for (const r of pr) {
+    if (r[3] === 'WIN') { run++; while (k < lad.length && lad[k] <= base + run + 1e-9) { last = Math.max(last, lad[k]); at.push(+r[0]); k++; } }
+    else { run = 0; base = last; }
+  }
+  return { n: k, at };
+};
 {
-  const pr = ledgerBody(LNS).filter(r => typeof r[0] === 'number' || /^\d+$/.test(String(r[0])));
+  let ok = true, det = '', some = 0;
+  for (let sd = 1; sd <= 40; sd++) {
+    const LX = ECOGAINS_PBP('cal_new', 5, '10-19', 'NONPAYER', 'Sampled', 'p50', sd);
+    const want = nsReplayCount(LX, '10-19', 5), rowsNS = nsClaimRows(LX);
+    // every claim sits on (or directly under) the play that cleared its round
+    const body = ledgerBody(LX); let play = null; const got = [];
+    for (const r of body) { if (r[0] !== '') play = r[0]; if (/Daily Night Sky Prize round \d+ cleared/.test(String(r[CLAIMS_COL]))) got.push(+play); }
+    some += want.n;
+    if (rowsNS.length !== want.n || JSON.stringify(got) !== JSON.stringify(want.at)) { ok = false; det += `seed ${sd}: want ${want.n} at [${want.at}] got ${rowsNS.length} at [${got}]; `; }
+  }
+  check('NS Sampled: rounds cleared by the checkpoint replay of the trace, paid on the clearing play (40 seeds)', ok && some > 0, det || 'no seed cleared a round');
+}
+// ...and the switch: PBP_NS_REPLAY = false is the old rule (best run x N against Cum Streak Req, at day end)
+{
+  eval(fs.readFileSync(ENGINE('EcoGainsSim_PBP.gs'), 'utf8').replace('var PBP_NS_REPLAY = true', 'var PBP_NS_REPLAY = false'));
+  const LO = ECOGAINS_PBP(...args);
+  const pr = ledgerBody(LO).filter(r => typeof r[0] === 'number' || /^\d+$/.test(String(r[0])));
   const best = Math.max(...pr.map(r => +r[4] || 0));
   const expect = readNSLadder_('10-19', NS_V2_SHEET).filter(ms => ms.req <= best * NS_STREAK_N + 1e-9).length;
-  check('NS Sampled: claims == milestones cleared by best run x N', nsClaimRows(LNS).length === expect,
-        `best=${best} expect=${expect} got=${nsClaimRows(LNS).length}`);
+  const inE = eBlock(LO).filter(r => /Daily Night Sky Prize m\d+/.test(String(r[CLAIMS_COL]))).length;
+  check('PBP_NS_REPLAY = false: claims == milestones cleared by best run x N, all at day end',
+        PBP_NS_REPLAY === false && nsClaimRows(LO).length === expect && inE === expect, `best=${best} expect=${expect} got=${nsClaimRows(LO).length} inE=${inE}`);
+  eval(fs.readFileSync(ENGINE('EcoGainsSim_PBP.gs'), 'utf8'));
 }
 // reconciliation: seed-averaged Sampled NS HC ~ the 33-day sim's per-active-day E_day
 {

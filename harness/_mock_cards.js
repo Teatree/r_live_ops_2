@@ -87,7 +87,9 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
     // LiveOpsCal_NS_HH_segs (9), 2026-11-23: River Rush on cal_new row 14 (two 1-day instances), Red's Challenge on one row
     v3z8: '_mockdata_v3z8.json',
     // LiveOpsCal_INITIATIVE, 2026-11-24: SPT rewards added on HH_v2
-    v3z9: '_mockdata_v3z9.json' };
+    v3z9: '_mockdata_v3z9.json',
+    // LiveOpsCal_INITIATIVE (1), 2026-11-24 03:17 change_summary: the workbook the play-by-play rework was measured on
+    v3z10: '_mockdata_v3z10.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';
@@ -210,6 +212,9 @@ function mkSheet(name) {
     // D89: the menu runs that write their own sheets (album_summary, album_calibration, export_scale)
     clear: () => { sh.values = []; sh.merges = []; },
     setHiddenGridlines: () => {},
+    // D120: column visibility, recorded (data[name].hidden[col]) so a gate can read it back
+    hideColumns: (c, n) => { sh.hidden = sh.hidden || {}; for (let i = 0; i < (n || 1); i++) sh.hidden[c + i] = true; },
+    showColumns: (c, n) => { sh.hidden = sh.hidden || {}; for (let i = 0; i < (n || 1); i++) delete sh.hidden[c + i]; },
   };
 }
 const toasts = [];
