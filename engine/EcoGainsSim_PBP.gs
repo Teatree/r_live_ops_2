@@ -144,7 +144,7 @@ var PBP_SPEC = /*PBP_SPEC_JSON*/{
   "chartAlbum": ["Day", "Cards owned", "Stars"],
   "todayCols":  ["Event", "Kind", "Day of event", "Activity", "At session start", "Today"],
   "inputs":     ["Calendar", "Day to Simulate", "Player Segment", "Payer", "Mode", "Luck", "Seed",
-                 "Levels Played", "Starting Saga Level", "Hide goals not running"],
+                 "Levels Played", "Starting Saga Level", "Open envelopes", "Hide goals not running"],
   "bars":       {"config": "Config Panel", "profile": "Player Profile", "today": "Today",
                  "ledger": "Play-by-Play", "chart": "Chart data", "summary": "Session Summary",
                  "notes": "Assumptions & flags"},
@@ -1387,10 +1387,14 @@ function pbpFill_(opts){
   var miss = PBP_SPEC.inputs.slice(0, 9).filter(function(l){ return L.inputs[l] == null; });
   if (miss.length) return { ok: false, msg: 'input label(s) not found in column A: ' + miss.join(', ') };
   var a, day;
+  // 'Open envelopes' = 0: the album is left out (the day's envelopes are counted, not opened) - the run is then
+  // several times faster, the card sim's season setup being most of its cost. Blank or 1: opened.
+  var dayOpts = { album: opts.album };
+  if (dayOpts.album == null && pbpTxt_(inp('Open envelopes')) !== '' && num(inp('Open envelopes')) === 0) dayOpts.album = false;
   try {
     a = pbpArgs_(inp('Calendar'), inp('Day to Simulate'), inp('Player Segment'), inp('Payer'), inp('Mode'), inp('Luck'),
                  inp('Seed'), inp('Levels Played'), inp('Starting Saga Level'));
-    day = pbpDay_(a, opts);
+    day = pbpDay_(a, dayOpts);
   } catch (e){ return { ok: false, msg: String(e && e.message || e) }; }
   var g = pbpGeom_(), hide = num(inp('Hide goals not running')) === 1;
 

@@ -35,7 +35,7 @@ function TEST(){
   const at = (r, c) => { const row = S()[r - 1] || []; return row[c - 1] === undefined ? '' : row[c - 1]; };
   const setInputs = (o) => { const L = pbpLocate_(S()); Object.keys(o).forEach(k => { ensure(data[PBP_SHEET], L.inputs[k] + 1, 2)[1] = o[k]; }); };
   const A0 = { 'Calendar': 'cal_new', 'Day to Simulate': 9, 'Player Segment': '20-39', 'Payer': 'NONPAYER', 'Mode': 'Sampled',
-               'Luck': 'p50', 'Seed': 32, 'Levels Played': '', 'Starting Saga Level': '', 'Hide goals not running': 0 };
+               'Luck': 'p50', 'Seed': 32, 'Levels Played': '', 'Starting Saga Level': '', 'Open envelopes': 1, 'Hide goals not running': 0 };
   // record the order of setNumberFormats / setValues on every range the fill asks for
   let calls = [];
   const _wf = withFmt;
@@ -52,7 +52,7 @@ function TEST(){
   // ================================================================ P: builder parity
   {
     const L = pbpLocate_(FRAME.values), H = pbpHeader_();
-    gate('P1 the fill locates the frame: every bar and all ten inputs, by label', !L.err && SP.inputs.every(l => L.inputs[l] != null), L.err || JSON.stringify(L.inputs));
+    gate('P1 the fill locates the frame: every bar and all ' + SP.inputs.length + ' inputs, by label', !L.err && SP.inputs.every(l => L.inputs[l] != null), L.err || JSON.stringify(L.inputs));
     let bad = '';
     for (let i = 0; i < 3; i++) for (let c = 0; c < g.cols; c++){
       const f = String((FRAME.values[L.ledger + 1 + i] || [])[c] === undefined ? '' : FRAME.values[L.ledger + 1 + i][c]);
@@ -201,6 +201,9 @@ function TEST(){
     gate('A10 album off: envelopes stay in the inventory, no album row, no Album bar, and the note says so',
          R3.ok && !R3.day.rows.some(r => r.album) && !R3.day.goalsRun['Album'] && R3.day.notes.some(n => /Album not simulated/.test(n)) &&
          PACK_RES.some(p => num(R3.day.inv[p]) > 0));
+    const R3b = fill({ 'Open envelopes': 0 }), R3c = fill({ 'Open envelopes': '' });
+    gate('A11 the Open envelopes input: 0 = the album left out (the same rows as the option), blank or 1 = opened',
+         R3b.ok && JSON.stringify(R3b.day.rows) === JSON.stringify(R3.day.rows) && R3c.day.rows.some(r => r.album));
   }
 
   // ================================================================ S: Season Pass

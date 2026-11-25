@@ -11,11 +11,11 @@
 #
 # Layout (the fill finds every block by its label, never by a row number):
 #   row 1        title | C1 = the fill's stamp (or STALE after an input edit)
-#   rows 2-12    Config Panel: ten inputs (column B), notes in C
-#   rows 14-25   Player Profile
-#   rows 26-48   Today: goals, leaderboards, session-start claims
+#   rows 2-13    Config Panel: eleven inputs (column B), notes in C
+#   rows 15-26   Player Profile
+#   rows 27-49   Today: goals, leaderboards, session-start claims
 #   G2 ->        six charts, two per row, over the four always-on goal blocks of the top band
-#   row 49       Play-by-Play bar; rows 50-52 = group / name / column headers; row 53+ = the ledger,
+#   row 50       Play-by-Play bar; rows 51-53 = group / name / column headers; row 54+ = the ledger,
 #                then the Session Summary and the notes (all written by the fill)
 #   far right    Chart data (rows 2 - 263)
 # Supersedes _build_pbp_v6.py (archive/): the v6 sheet was three custom-function spills.
@@ -58,7 +58,7 @@ CHART_SRC0 = CHART0 + len(SPEC['chartPlay']) + 1
 CHART_ALB0 = CHART_SRC0 + len(SPEC['chartSource']) + 1
 CHART_END = CHART_ALB0 + len(SPEC['chartAlbum']) - 1
 
-R_CFG, R_PROF, R_TODAY, R_LEDGER = 2, 14, 26, 49
+R_CFG, R_PROF, R_TODAY, R_LEDGER = 2, 15, 27, 50
 R_HDR = R_LEDGER + 1                                # three header rows
 R_DATA = R_HDR + 3
 R_END = R_DATA + MAX_ROWS + 80                      # ledger + summary + notes
@@ -115,6 +115,8 @@ INPUTS = [   # label (must START with the engine's input label), default, note
      'Number of level attempts today; blank = attempts per active day from data_streaks'),
     ('Starting Saga Level (blank = rnd 100-400)', None,
      'Saga level the player walks in on; sets where the next Saga node is'),
+    ('Open envelopes (1 = open, 0 = only count)', 1,
+     '1 opens every envelope earned today on its own row (the album); 0 leaves the album out, which makes the run several times faster'),
     ('Hide goals not running (1 = hide)', 0,
      '1 hides the columns of the goals and leaderboards that do not run on this day; 0 keeps every block in place, blank'),
 ]
@@ -128,7 +130,7 @@ for i, (label, value, note) in enumerate(INPUTS):
     ws.cell(r, 3, note).font = note_f
 VALID = {'Calendar': '"cal_curr,cal_new"', 'Player Segment': '"0-9,10-19,20-39,40-99,100-249,250+,ALL"',
          'Payer': '"NONPAYER,PAYER"', 'Mode': '"Expected,Sampled"', 'Luck (progress + placement)': '"p25,p50,p75"',
-         'Hide goals not running (1 = hide)': '"0,1"'}
+         'Hide goals not running (1 = hide)': '"0,1"', 'Open envelopes (1 = open, 0 = only count)': '"0,1"'}
 for i, (label, _, _) in enumerate(INPUTS):
     if label in VALID:
         dv = DataValidation(type='list', formula1=VALID[label], allow_blank=True)
