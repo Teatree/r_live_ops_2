@@ -142,6 +142,7 @@ var PBP_SPEC = /*PBP_SPEC_JSON*/{
                  "Plays since the last reward", "Closest goal: % left", "Rewards so far"],
   "chartSource": ["Source", "Value (coins)"],
   "chartAlbum": ["Day", "Cards owned", "Stars"],
+  "barOptions": ["Bar option", "Value"],
   "todayCols":  ["Event", "Kind", "Day of event", "Activity", "At session start", "Today"],
   "inputs":     ["Calendar", "Day to Simulate", "Player Segment", "Payer", "Mode", "Luck", "Seed",
                  "Levels Played", "Starting Saga Level", "Open envelopes", "Hide goals not running"],
@@ -1261,7 +1262,9 @@ function pbpGeom_(){
   g.chart0 = g.cols + 3;
   g.chartSrc0 = g.chart0 + PBP_SPEC.chartPlay.length + 1;
   g.chartAlb0 = g.chartSrc0 + PBP_SPEC.chartSource.length + 1;
-  g.chartCols = g.chartAlb0 + PBP_SPEC.chartAlbum.length - g.chart0;
+  g.opt0 = g.chartAlb0 + PBP_SPEC.chartAlbum.length + 1;           // the bars' SPARKLINE option blocks (2 columns)
+  g.chartCols = g.opt0 + PBP_SPEC.barOptions.length - g.chart0;
+  g.optTop = 4;                                                   // first option row; pbpFill_ sets it off the chart bar
   return g;
 }
 function pbpTxt_(x){ return String(x == null ? '' : x).trim(); }
@@ -1296,13 +1299,25 @@ function pbpNum_(x){
   var r = Math.round(x * 10) / 10;
   return (Math.abs(r) >= 100 || Math.abs(r - Math.round(r)) < 1e-9) ? String(Math.round(r)) : String(r);
 }
-function pbpR3_(x){ return Math.round(num(x) * 1000) / 1000; }
-/** A progress bar as a SPARKLINE formula: `done` of `req` in `color`, the rest in the track colour. */
-function pbpBar_(done, req, color){
+/** The bar colours in use, in a fixed order: one per activity, then the 'pays nothing' grey. Each has a
+ *  four-row SPARKLINE option block (charttype / max / color1 / color2) in the chart-data area. */
+function pbpBarColors_(){
+  var out = [];
+  for (var k in PBP_SPEC.activities){ var c = PBP_SPEC.activities[k].color; if (out.indexOf(c) < 0) out.push(c); }
+  if (out.indexOf(PBP_SPEC.unpaid) < 0) out.push(PBP_SPEC.unpaid);
+  return out;
+}
+function pbpColA1_(c){ var s = ''; while (c > 0){ var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
+/** A progress bar as a SPARKLINE formula: `done` of `req` in `color`, the rest in the track colour.
+ *  LOCALE-PROOF on purpose: the two segments are WHOLE per-mille numbers in a one-column array ({600;400} -
+ *  no decimal mark, and ';' separates rows in every locale) and the options are a RANGE (the colour's block
+ *  in the chart-data area), not an array literal - a literal needs the column separator, which is ',' in one
+ *  locale and '\' in another, and a formula that parses in only one of them draws nothing in the other. */
+function pbpBar_(done, req, color, g){
   if (!(req > 0)) return '';
-  var d = Math.max(0, Math.min(req, num(done)));
-  return '=SPARKLINE({' + pbpR3_(d) + ',' + pbpR3_(req - d) + '},{"charttype","bar";"max",' + pbpR3_(req) +
-         ';"color1","' + color + '";"color2","' + PBP_SPEC.track + '"})';
+  var d = Math.round(1000 * Math.max(0, Math.min(req, num(done))) / req);
+  var i = Math.max(0, pbpBarColors_().indexOf(color)), r0 = g.optTop + 5 * i;
+  return '=SPARKLINE({' + d + ';' + (1000 - d) + '},$' + pbpColA1_(g.opt0) + '$' + r0 + ':$' + pbpColA1_(g.opt0 + 1) + '$' + (r0 + 3) + ')';
 }
 /** The three header rows of the ledger (group bar, names, columns) + their colours, from PBP_SPEC. */
 function pbpHeader_(){
@@ -1340,13 +1355,13 @@ function pbpRowCells_(row, boards, g){
     var s = row.goals[G.key], c = g.goal0 - 1 + 3 * j, col = (act[G.activity] || {}).color || '#999999';
     if (!s) return;
     out[c] = s.n;
-    if (s.max){ out[c + 1] = pbpBar_(1, 1, col); out[c + 2] = 'done'; }
-    else { out[c + 1] = pbpBar_(s.done, s.req, col); out[c + 2] = pbpNum_(s.done) + '/' + pbpNum_(s.req); }
+    if (s.max){ out[c + 1] = pbpBar_(1, 1, col, g); out[c + 2] = 'done'; }
+    else { out[c + 1] = pbpBar_(s.done, s.req, col, g); out[c + 2] = pbpNum_(s.done) + '/' + pbpNum_(s.req); }
   });
   PBP_SPEC.boards.forEach(function(B, j){
     var b = boards[B.key], c = g.board0 - 1 + 2 * j;
     if (!b) return;
-    out[c] = pbpBar_(b.size - b.place + 1, b.size, b.paid ? ((act[B.activity] || {}).color || '#999999') : PBP_SPEC.unpaid);
+    out[c] = pbpBar_(b.size - b.place + 1, b.size, b.paid ? ((act[B.activity] || {}).color || '#999999') : PBP_SPEC.unpaid, g);
     out[c + 1] = b.place + ' of ' + b.size;
   });
   if (row.album) for (i = 0; i < PBP_SPEC.albumCols.length; i++) out[g.album0 - 1 + i] = row.album[i];
@@ -1397,6 +1412,7 @@ function pbpFill_(opts){
     day = pbpDay_(a, dayOpts);
   } catch (e){ return { ok: false, msg: String(e && e.message || e) }; }
   var g = pbpGeom_(), hide = num(inp('Hide goals not running')) === 1;
+  g.optTop = L.chartRow + 3;                                  // 1-based row under the chart block's header row
 
   // ---- 1. Player Profile (under its bar, to the row above Today's bar) ----
   var prof = pbpProfile_(a.seg, a.payer), pRoom = Math.max(0, L.today - L.profile - 1);
@@ -1470,7 +1486,13 @@ function pbpFill_(opts){
   PBP_SPEC.chartPlay.forEach(function(x, k){ hrow[k] = x; });
   PBP_SPEC.chartSource.forEach(function(x, k){ hrow[g.chartSrc0 - g.chart0 + k] = x; });
   PBP_SPEC.chartAlbum.forEach(function(x, k){ hrow[g.chartAlb0 - g.chart0 + k] = x; });
+  PBP_SPEC.barOptions.forEach(function(x, k){ hrow[g.opt0 - g.chart0 + k] = x; });
   cGrid.push(hrow);
+  // the bars' option blocks: four rows per colour, one blank row between blocks (pbpBar_ points at them)
+  var optRows = {};
+  pbpBarColors_().forEach(function(col, bi){
+    [['charttype', 'bar'], ['max', 1000], ['color1', col], ['color2', PBP_SPEC.track]].forEach(function(kv, q){ optRows[5 * bi + q] = kv; });
+  });
   var srcRows = day.summary.filter(function(s){ return Math.abs(s.value) > 1e-9; })
                            .sort(function(x, y){ return y.value - x.value; });
   if (day.plays.length > PBP_SPEC.chartPlayRows) clipped.push('chart data: ' + (day.plays.length - PBP_SPEC.chartPlayRows) + ' play(s) past ' + PBP_SPEC.chartPlayRows + ' not charted');
@@ -1480,6 +1502,7 @@ function pbpFill_(opts){
     if (i < day.plays.length && i < PBP_SPEC.chartPlayRows) for (j = 0; j < CP; j++) cr[j] = day.plays[i][j];
     if (i < srcRows.length && i < PBP_SPEC.chartSourceRows){ cr[g.chartSrc0 - g.chart0] = srcRows[i].cat; cr[g.chartSrc0 - g.chart0 + 1] = Math.round(srcRows[i].value * 10) / 10; }
     if (i < day.albumDays.length && i < PBP_SPEC.chartAlbumRows) for (j = 0; j < CA; j++) cr[g.chartAlb0 - g.chart0 + j] = day.albumDays[i][j];
+    if (optRows[i]){ cr[g.opt0 - g.chart0] = optRows[i][0]; cr[g.opt0 - g.chart0 + 1] = optRows[i][1]; }
     cGrid.push(cr);
   }
   var cRange = sh.getRange(cTop, g.chart0, cGrid.length, g.chartCols);

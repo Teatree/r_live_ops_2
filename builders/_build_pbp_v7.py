@@ -56,7 +56,8 @@ COLS = INV0 + len(RES) - 1
 CHART0 = COLS + 3
 CHART_SRC0 = CHART0 + len(SPEC['chartPlay']) + 1
 CHART_ALB0 = CHART_SRC0 + len(SPEC['chartSource']) + 1
-CHART_END = CHART_ALB0 + len(SPEC['chartAlbum']) - 1
+OPT0 = CHART_ALB0 + len(SPEC['chartAlbum']) + 1    # the bars' SPARKLINE option blocks (written by the fill)
+CHART_END = OPT0 + len(SPEC['barOptions']) - 1
 
 R_CFG, R_PROF, R_TODAY, R_LEDGER = 2, 15, 27, 50
 R_HDR = R_LEDGER + 1                                # three header rows
@@ -252,6 +253,8 @@ for j, name in enumerate(SPEC['chartSource']):
     ws.cell(R_CHART + 1, CHART_SRC0 + j, name)
 for j, name in enumerate(SPEC['chartAlbum']):
     ws.cell(R_CHART + 1, CHART_ALB0 + j, name)
+for j, name in enumerate(SPEC['barOptions']):
+    ws.cell(R_CHART + 1, OPT0 + j, name)
 for c in range(CHART0, CHART_END + 1):
     ws.cell(R_CHART + 1, c).font = lbl_f
     if ws.cell(R_CHART + 1, c).value:

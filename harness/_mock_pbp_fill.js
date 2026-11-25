@@ -46,7 +46,11 @@ function TEST(){
     return _wf(rng);
   };
   const fill = (o) => { mount(); setInputs(Object.assign({}, A0, o || {})); calls = []; return pbpFill_({}); };
-  const BAR = /^=SPARKLINE\(\{([\d.]+),([\d.]+)\},\{"charttype","bar";"max",([\d.]+);"color1","(#[0-9A-Fa-f]{6})";"color2","(#[0-9A-Fa-f]{6})"\}\)$/;
+  // a bar: whole per-mille segments in a one-column array + an options RANGE (locale-proof: no ',' array, no decimal)
+  const BAR = /^=SPARKLINE\(\{(\d+);(\d+)\},\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)\)$/;
+  const colNum = s => s.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+  // the option block a bar formula points at, read back off the sheet: { charttype, max, color1, color2 }
+  const optsOf = (m) => { const o = {}, c = colNum(m[3]); for (let r = +m[4]; r <= +m[6]; r++) o[at(r, c)] = at(r, c + 1); return (colNum(m[5]) === c + 1 && +m[6] === +m[4] + 3) ? o : {}; };
   say(`data ${data._meta ? data._meta.source : '?'} | ${PBP_BUILD} | frame ${FRAME.file} ${FRAME.values.length} rows`);
 
   // ================================================================ P: builder parity
@@ -61,7 +65,8 @@ function TEST(){
     gate('P2 the builder\'s three ledger header rows are the engine\'s, cell for cell (' + g.cols + ' columns)', !bad, bad);
     const hr = FRAME.values[L.chartRow + 1] || [];
     const okC = L.chartCol + 1 === g.chart0 && SP.chartPlay.every((x, j) => hr[g.chart0 - 1 + j] === x) &&
-                SP.chartSource.every((x, j) => hr[g.chartSrc0 - 1 + j] === x) && SP.chartAlbum.every((x, j) => hr[g.chartAlb0 - 1 + j] === x);
+                SP.chartSource.every((x, j) => hr[g.chartSrc0 - 1 + j] === x) && SP.chartAlbum.every((x, j) => hr[g.chartAlb0 - 1 + j] === x) &&
+                SP.barOptions.every((x, j) => hr[g.opt0 - 1 + j] === x);
     gate('P3 the chart-data block sits where the geometry says, with the spec\'s headers', okC, `chartCol ${L.chartCol + 1} vs ${g.chart0}: ${hr.slice(g.chart0 - 1).join('|')}`);
     const src = fs.readFileSync(path.join(global.__engineDir, 'EcoGainsSim_PBP.gs'), 'utf8');
     let strict = false; try { strict = !!JSON.parse(/\/\*PBP_SPEC_JSON\*\/([\s\S]*?)\/\*PBP_SPEC_END\*\//.exec(src)[1]).goals; } catch (e){}
@@ -91,14 +96,14 @@ function TEST(){
       const m = BAR.exec(String(bar));
       if (!m){ bad = bad || `${G.key} row ${i}: bar "${bar}"`; return; }
       nBars++;
-      const dn = +m[1], left = +m[2], mx = +m[3], col = SP.activities[G.activity].color;
-      if (m[4] !== col || m[5] !== SP.track) bad = bad || `${G.key}: colours ${m[4]} ${m[5]}`;
-      if (Math.abs(dn + left - mx) > 2e-3) bad = bad || `${G.key} row ${i}: ${dn} + ${left} != ${mx}`;
-      if (st.max){ if (txt !== 'done' || n !== st.n || dn !== mx) bad = bad || `${G.key} row ${i}: max state shown as ${n}|${txt}`; return; }
+      const dn = +m[1], left = +m[2], o = optsOf(m), col = SP.activities[G.activity].color;
+      if (o.charttype !== 'bar' || o.max !== 1000 || o.color1 !== col || o.color2 !== SP.track) bad = bad || `${G.key}: options ${JSON.stringify(o)}`;
+      if (dn + left !== 1000) bad = bad || `${G.key} row ${i}: ${dn} + ${left} != 1000`;
+      if (st.max){ if (txt !== 'done' || n !== st.n || dn !== 1000) bad = bad || `${G.key} row ${i}: max state shown as ${n}|${txt}`; return; }
       if (n !== st.n || txt !== pbpNum_(st.done) + '/' + pbpNum_(st.req)) bad = bad || `${G.key} row ${i}: ${n} ${txt} vs state ${JSON.stringify(st)}`;
-      if (Math.abs(mx - st.req) > 1e-3 || Math.abs(dn - Math.min(st.req, st.done)) > 1e-3) bad = bad || `${G.key} row ${i}: bar ${dn}/${mx} vs ${st.done}/${st.req}`;
+      if (dn !== Math.round(1000 * Math.min(st.req, st.done) / st.req)) bad = bad || `${G.key} row ${i}: bar ${dn} per mille vs ${st.done}/${st.req}`;
     });
-    gate('F3 goal cells: number | SPARKLINE(done, left; max; the activity colour) | done/required; idle goals blank (' + nBars + ' bars)', !bad && nBars > 0, bad);
+    gate('F3 goal cells: number | SPARKLINE({done; left} per mille, the activity colour\'s option block) | done/required; idle goals blank (' + nBars + ' bars)', !bad && nBars > 0, bad);
     const run = Object.keys(day.goalsRun);
     gate('F3b the goals running on this day: Saga, Season Pass, Album, Night Sky, Rainbow Maker', ['Saga', 'Season Pass', 'Album', 'Daily Night Sky Prize', 'Rainbow Maker'].every(k => day.goalsRun[k]), run.join(', '));
     // formats before values, text columns '@'
@@ -262,8 +267,10 @@ function TEST(){
       for (let i = 0; i < R5.rows; i++){
         const bar = at(t5 + i, c), txt = at(t5 + i, c + 1);
         if (!b){ if (bar !== '' || txt !== '') bad = bad || B.key + ' idle but filled'; continue; }
-        const m = BAR.exec(String(bar));
-        if (!m || txt !== b.place + ' of ' + b.size || +m[3] !== b.size || +m[1] !== b.size - b.place + 1 || m[4] !== (b.paid ? SP.activities[B.activity].color : SP.unpaid)) bad = bad || `${B.key} row ${i}: ${bar} | ${txt}`;
+        const m = BAR.exec(String(bar)), o = m ? optsOf(m) : {};
+        if (!m || txt !== b.place + ' of ' + b.size || +m[1] !== Math.round(1000 * (b.size - b.place + 1) / b.size) || +m[1] + +m[2] !== 1000 ||
+            o.color1 !== (b.paid ? SP.activities[B.activity].color : SP.unpaid) || o.max !== 1000 || o.charttype !== 'bar' || o.color2 !== SP.track)
+          bad = bad || `${B.key} row ${i}: ${bar} | ${txt} | ${JSON.stringify(o)}`;
         n++;
       }
     });
