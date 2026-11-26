@@ -6,6 +6,7 @@ One .md per resource source in the ABDB economy simulation (see `../HAND_OFF.md`
 |---|---|---|---|
 | core-saga.md | Core / Saga | always-on | good (configs + MVP PDF; no dedicated saga design doc) |
 | daily-gift.md | Daily Gift | always-on | good (configs; design details inferred) |
+| player-level.md | Player Level (level-up rewards) | always-on, CORE (D122, 2026-11-26) | config sheet `ply_lvl` only; XP per level, the table past level 28 and today's category unverified - waiting for `PROMPT_player_level.md` |
 | bomb-challenge.md | Bomb Challenge | leaderboard | thin PDF (2p) + Race config block |
 | chuck-challenge.md | Chuck Challenge | leaderboard | INFERRED from Bomb doc + Race config block |
 | red-challenge.md | Red Challenge | leaderboard | INFERRED from Bomb doc + Race config block |

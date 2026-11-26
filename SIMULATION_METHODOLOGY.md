@@ -526,6 +526,59 @@ on the BASE ladder → no anchor, ratio impossible → its measured 0.0004 is ca
 
 ---
 
+### 6.2b Player Level (D122, 2026-11-26)
+
+The level-up rewards: completing match-3 levels gives XP, filling a level's XP requirement pays that level's row. Always on
+(no calendar lane, D = T = 1), group CORE, category `Player Level` (last in `CATEGORY_ORDER`). Config: `ply_lvl` (today) /
+`ply_lvl_v2` (redesign), read by header - `Player level | XP req | reward columns`, panel label `Xp per Level`, optional panel
+label `Levels past the table` (`repeat` default / `stop`).
+
+**Gate on the export (`plyExportOn_`).** The grants are inside another `data_gains` category today (Core, possibly Other).
+Until `data_gains` has a `Player Level` amount for some cell the row is 0 on BOTH sides: an estimate would sit beside the
+category that already contains the same coins. `PROMPT_player_level.md` asks for the category to be split out.
+
+**Replay.** `data_ply_lvl` = a weighted sample of real players per cell (`start_level`, `start_xp`, `xp_earned`,
+`xp_from_levels`, `level_ups`, `players`). `plyReplay_(ladder, level, start_xp, xp)`:
+
+```
+xp = start_xp + xp_earned
+while xp >= XPreq(level):  pay the row; xp -= XPreq(level); level += 1
+past the last row: the last row repeats (or nothing, when the sheet says stop)
+```
+
+`E_base` / `E_v2` = the players-weighted mean payout per player on each sheet (`plyE_`). On the redesign the XP is
+`(xp_earned - xp_from_levels) + xp_from_levels x XpPerLevel_v2 / XpPerLevel_base`.
+
+| per resource | TODAY | REDESIGN |
+|---|---|---|
+| export carries it, base ladder pays it | export | export x E_v2 / E_base |
+| export carries it, base ladder never pays it | export | export + E_v2 x scale |
+| export silent | E_base x scale | E_v2 x scale |
+
+`scale` = the span-to-window factor (`spanScale_`): the sample covers the pull's days. Under `_baseSide` the row is the base
+replay where the export is silent; under the card sim's model level (`_cardModelLevel`) the bottom-up resources read the bare
+replay on both sides (D110). Identical sheets -> E equal -> DIFF 0. A cell with no sample: the export carried (named).
+250+ reads its parent's sample; ALL its own rows - the replay is per player, so no threshold is crossed 'on average'.
+
+**Worked example (made-up player).** Level 3, 100 XP inside it, earns 2,000 XP. Base ladder: level 3 needs 792 (has 2,100 ->
+pays 30 coins + 1 Red, 1,308 left), level 4 needs 913 (pays 35 coins + Slingshot + 60 min, 395 left), level 5 needs 1,034:
+stop. Two level-ups, 65 coins. With every requirement doubled: level 3 needs 1,584 (pays, 516 left), level 4 needs 1,826:
+stop. One level-up, 30 coins. The cell's ratio is the players-weighted mean of such replays.
+
+**Checks, never inputs** (`plyNotes_`): replayed vs measured `level_ups` per cell (over 10% apart = the requirements, the XP
+per level or the rule past the table are not what the game ran); share of players already past the table; `ply_lvl` against
+`data_ply_lvl_table` level by level.
+
+**Assumptions, flagged:** `XP req` is the XP inside each level; the last row repeats past the table; row N is paid when
+level N is filled; 100 XP per completed level is the sheet's own number. Gates: `node harness/_mock_ply_lvl.js`.
+
+**The row on the grid sheets.** `Player Level` is appended after `Mighty Ice Cream`, which used the one blank spacer row under
+each `EcoGainsSim` / `EcoGainsSim_so_far` table. Fill all sims therefore inserts one sheet row under a table's last engine label
+when the row below it is not free (`simFillAppendSources_`, `SIMFILL_INSERT_SOURCE_ROWS`), then locates every anchor by label as
+usual. `change_summary` and `Sim per Segment` need nothing: they are built from the engine's rows and groups.
+
+---
+
 ### 6.3 Daily Gift
 
 **Overview.** A 7-day login ladder whose HC values were re-tuned in v2. Always-on
@@ -2255,6 +2308,11 @@ derived view to drift from its parent, and it keeps working when either side cha
 > drawn by player-days (`pbpRunsDay_`) - its levels, wins and runs of consecutive wins in order; one loss sits between two runs and
 > the remaining losses are dropped at random into the gaps (the pull does not locate them). No rows for the cell, or `Levels Played`
 > typed: the 2-state chain on `data_streaks`' means (median best streak right, spread too narrow). Expected: the representative day.
+>
+> **Player level (D122).** A fifth always-present goal block when `data_ply_lvl` has the cell: the Luck-percentile player of the
+> cell by level (then XP), carried to the morning of the day by the share of that player's XP the earlier days hold (activity),
+> replayed on the side's sheet (`pbpPlyStart_`). Each win adds `Xp per Level`; the level's row is paid on the play that fills its
+> requirement. No sample: the block is blank and the notes say so.
 >
 > **Leaderboards.** One projected final place per board: the Luck percentile of `position_p25/50/75` read through the
 > DataStore (parent segment, arm filter, proxies), Sampled adds a +/-0.25-quantile jitter on the board's own stream.
