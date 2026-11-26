@@ -49,7 +49,7 @@ the category, and `ply_lvl_v2` edits show nowhere until then.
 |---|---|
 | `data_gains` | new category `Player Level`; the category that held the grants goes down by the same amounts |
 | `data_econ_daily_by_source` | new source `Player Level` (export scale, daily placement checks) |
-| `data_col_envelopes` | the same branch in its source CASE (no rows if no level-up pays an envelope) |
+| `data_col_envelopes` | NOT touched (user, 2026-11-26: envelopes from level-ups are not simulated) |
 | `data_ply_lvl` (new) | a weighted sample of real players per arm x segment x payer: `start_level`, `start_xp`, `xp_earned`, `xp_from_levels`, `levels_completed`, `level_ups`, `players` |
 | `data_ply_lvl_table` (new) | the table as the game ran it, per level. A check of the config sheet, never a pricing input |
 

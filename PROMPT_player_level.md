@@ -84,11 +84,10 @@ Nothing may be counted twice and nothing may disappear** (check d).
 
 | sheet | change |
 |---|---|
-| `data_gains` | new `category` value **`Player Level`** (exact spelling). Every resource the grant pays: coins, boosters, Unlimited Lives minutes, and envelopes / SPT / tickets if a level-up ever pays them. Same rows, columns, arms and segments as today. The category that held them (`Core` or `Other`) goes down by the same amounts |
+| `data_gains` | new `category` value **`Player Level`** (exact spelling). Every resource the grant pays: coins, boosters, Unlimited Lives minutes, and SPT / tickets if a level-up ever pays them. Same rows, columns, arms and segments as today. The category that held them (`Core` or `Other`) goes down by the same amounts |
 | `data_econ_daily_by_source` | new `source` value **`Player Level`**, same split, same dates |
-| `data_col_envelopes` | add the same branch to its source CASE. If no level-up pays an envelope there are no rows, and that is fine; say so |
 
-Not affected (no category / source column): `data_econ`, `data_econ_daily`, `data_econ_daily_live`, `data_seg_beh`,
+Not affected: `data_col_envelopes` (leave it exactly as it is: envelopes from level-ups are not simulated), and (no category / source column): `data_econ`, `data_econ_daily`, `data_econ_daily_live`, `data_seg_beh`,
 `data_streaks`, `data_core_spt`. If any other pull of yours has a source CASE, add the branch and tell me which.
 
 ## 4. New sheet: `data_ply_lvl` (the players I replay)
@@ -152,7 +151,7 @@ Pool the arms unless the table differs by arm (then add `ab_variant`).
 
 1. The checks of 1.3 with their numbers, and the answers of section 2.
 2. The SQL you ended up with for the grant, the level and the XP, so the next pull does not start from zero.
-3. `data_gains`, `data_econ_daily_by_source` (and `data_col_envelopes` if touched) re-pulled.
+3. `data_gains` and `data_econ_daily_by_source` re-pulled.
 4. `data_ply_lvl` and `data_ply_lvl_table`.
 
 ## 8. The config table I have (`ply_lvl`: is it what the game runs?)
