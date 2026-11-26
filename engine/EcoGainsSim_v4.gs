@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D121  2026-11-26';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D122  2026-11-26';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -165,7 +165,9 @@ var CATEGORY_ORDER = [
   'Col - Sets','Col - Albums',
   // D102 (2026-11-11): a NEW event, appended at the end (user decision) so every existing row keeps its
   // position. Fill all sims writes by label (D68) and adds this label under 'Col - Albums' itself (D102).
-  'Mighty Ice Cream'
+  'Mighty Ice Cream',
+  // D122 (2026-11-26): the player level-up rewards, split out of Core / Other. Appended, like D102.
+  'Player Level'
 ];
 
 // display segment -> data_gains label (D8: '0-9' anchors to B. 1-9; A. 0 = appendix, own label).
@@ -380,7 +382,8 @@ var SOURCES = {
   'Season Pass (Paid)'    : simSeasonPassPaid,   // the PAID track, split out 2026-08-21
   'Col - Sets'            : simColSets,          // card-collection SET completion rewards
   'Col - Albums'          : simColAlbums,        // card-collection ALBUM completion rewards
-  'Mighty Ice Cream'      : simMightyIceCream    // D102: a new leaderboard, priced bottom-up
+  'Mighty Ice Cream'      : simMightyIceCream,   // D102: a new leaderboard, priced bottom-up
+  'Player Level'          : simPlayerLevel       // D122: the level-up rewards, real players replayed on ply_lvl / ply_lvl_v2
 };
 
 // config/ladder column header -> engine resource name (shared by RM + NS readers)
@@ -514,6 +517,8 @@ function measuredRow_(cat, seg, payer, ds){
     var nl = newLbAnchor_(cat, seg, payer);
     return nl || row;
   }
+  // D122: Player Level - the export, the base ladder's replay where it is silent; 0 until the export has the category
+  if (cat === PLY_CAT) return plyMeasured_(row, seg, payer, ds);
   // D114: River Rush, a NEW source - TODAY is its own walk over cal_curr wherever the export is silent
   if (cat === 'River Rush' && RR_LANE_ON && typeof rrAnchor_ === 'function'){
     if (anyAmount_(row)) return row;
@@ -727,6 +732,301 @@ function sagaItemRatios_(){
     if (v2[r] == null) continue;                 // column missing in v2 -> carry, don't zero
     if (base[r] > 0) out[r] = v2[r] / base[r];
     // base 0: no anchor to scale -> carry (even if v2 adds the item; flagged in the header doc)
+  }
+  return out;
+}
+
+
+// ================================================================================================
+// D122 (2026-11-26, user decisions): PLAYER LEVEL - the level-up rewards as their own source
+// ------------------------------------------------------------------------------------------------
+// A player has a PLAYER LEVEL. Completing a match-3 level gives XP; filling the level's XP requirement
+// levels the player up and pays that level's reward. Always available: never on a calendar, T = D = 1.
+// Config: 'ply_lvl' (the table that ran) and 'ply_lvl_v2' (the redesign), read by header:
+//     a panel label 'Xp per Level' with its value to the right (XP for one completed match-3 level)
+//     a header row  'Player level | XP req | ... reward columns'   and one row per player level
+//   'XP req' is the XP needed INSIDE that level (500 at level 1, then 671 ...), NOT a cumulative total:
+//   under the cumulative reading the steps are 121 / 52 XP, a level-up per completed level, and the level-
+//   ups alone would pay ~30 coins per completed level where the whole measured Core row pays under 1.
+//   FLAGGED until the pull confirms it (PROMPT_player_level.md check c). Row N is paid when the player
+//   fills level N's requirement; XP above it carries into the next level.
+//   Past the last row: the LAST ROW REPEATS (its requirement and its reward), unless the panel carries
+//   'Levels past the table' = stop (then nothing is paid there). An ASSUMPTION - the sheet lists 28
+//   levels and nothing says what the game does above them.
+//
+// DATA (PROMPT_player_level.md):
+//   data_gains          category 'Player Level' - the measured rewards. Until that category exists the
+//                       level-ups are still inside Core / Other, so this row is 0 ON BOTH SIDES whatever
+//                       else is known: showing them here as well would count them twice (user rule).
+//   data_ply_lvl        a weighted sample of real players per cell: start_level, start_xp, xp_earned,
+//                       xp_from_levels, level_ups, players. Each is REPLAYED on a ladder (plyReplay_):
+//                       xp = start_xp + xp_earned; while xp >= req(level): pay the row, level up.
+//   data_ply_lvl_table  the table as the game ran it (per level: XP between level-ups, the reward of one
+//                       level-up) - a CHECK of the config sheet, named in the notes, never a pricing input.
+//
+// MODEL, per resource, E = the mean replay payout per player of the cell over the pull's span:
+//   TODAY     = the export where it carries the resource, else E(ply_lvl) x the span-to-window scale
+//   REDESIGN  = export x E(ply_lvl_v2) / E(ply_lvl)        where the export carries it and the base pays it
+//               export + E(ply_lvl_v2) x scale             where the base ladder never pays it
+//               E(ply_lvl_v2) x scale                      where the export is silent
+//   so a REWARD edit and a REQUIREMENT edit both flow (fewer / more level-ups in the same XP), and so does
+//   'Xp per Level': the redesign's XP = xp_earned - xp_from_levels + xp_from_levels x v2 / base.
+//   Identical sheets -> E equal -> DIFF exactly 0. No data_ply_lvl -> the export is carried (edits do not
+//   flow, named). The replay's own level-ups are checked against the measured level_ups (plyNotes_).
+// Units: the export is per earner like every data_gains amount; a bottom-up amount is per player of the
+// cell (the sample includes players who earned no XP), as for every other bottom-up column.
+// ALL reads its own rows (the replay is per player, so a threshold is never crossed 'on average'); 250+
+// reads its parent's sample when the pull has none for it. PLY_LVL_ON = false: the row is carried.
+// Not mirrored into engine/pre_collection/.
+var PLY_CAT = 'Player Level';
+var PLY_LVL_ON = true;
+var PLY_SHEET = 'ply_lvl', PLY_V2_SHEET = 'ply_lvl_v2';
+var PLY_DATA_SHEET = 'data_ply_lvl', PLY_TABLE_SHEET = 'data_ply_lvl_table';
+var PLY_MAX_UPS = 5000;                      // replay guard: level-ups one player can make in one replay
+var _plyCache = {};
+function plyReset_(){ _plyCache = {}; }
+function plyHdr_(row){
+  var h = {};
+  (row || []).forEach(function(x, i){ var k = String(x == null ? '' : x).trim().toLowerCase(); if (k && h[k] == null) h[k] = i; });
+  return h;
+}
+/** The value right of a panel label (case-insensitive, the label's first words) above row `maxRow`, or null. */
+function plyPanel_(v, label, maxRow){
+  var want = String(label).toLowerCase();
+  for (var r = 0; r < Math.min(v.length, maxRow); r++){
+    var row = v[r] || [];
+    for (var c = 0; c < row.length; c++)
+      if (String(row[c] == null ? '' : row[c]).trim().toLowerCase().indexOf(want) === 0) return (row[c + 1] == null ? '' : row[c + 1]);
+  }
+  return null;
+}
+/** A ply_lvl sheet as a ladder, by header: { rows: [{lvl, req, rew}], byLvl, first, last, xpPer, past, sheet }
+ *  or null (no sheet / no 'Player level' + 'XP req' header / no row with a requirement). */
+function plyLadder_(sheetName){
+  var key = 'lad|' + sheetName;
+  if (_plyCache[key] !== undefined) return _plyCache[key];
+  var v = sheetVals_(sheetName), hr = -1, cL = -1, cX = -1;
+  for (var r = 0; r < (v || []).length && hr < 0; r++){
+    var row = v[r] || [], a = -1, b = -1;
+    for (var c = 0; c < row.length; c++){
+      var t = String(row[c] == null ? '' : row[c]).trim().toLowerCase();
+      if (a < 0 && /^player\s*level/.test(t)) a = c;
+      if (b < 0 && /^xp\s*req/.test(t)) b = c;
+    }
+    if (a >= 0 && b >= 0){ hr = r; cL = a; cX = b; }
+  }
+  if (hr < 0) return (_plyCache[key] = null);
+  var cols = rewCols_(v, hr, 0, (v[hr] || []).length - 1), rows = [], byLvl = {};
+  for (var q = hr + 1; q < v.length; q++){
+    var cell = (v[q] || [])[cL];
+    if (cell == null || cell === '' || isNaN(parseFloat(cell))) break;
+    var req = num((v[q] || [])[cX]), lvl = Math.round(parseFloat(cell));
+    if (!(req > 0) || byLvl[lvl]) continue;                 // a level with no requirement cannot be filled
+    var rec = { lvl: lvl, req: req, rew: rewRow_(v, q, cols) };
+    rows.push(rec); byLvl[lvl] = rec;
+  }
+  if (!rows.length) return (_plyCache[key] = null);
+  rows.sort(function(x, y){ return x.lvl - y.lvl; });
+  var xp = plyPanel_(v, 'xp per level', hr), pastRaw = plyPanel_(v, 'levels past the table', hr);
+  var pastTxt = String(pastRaw == null ? '' : pastRaw).trim().toLowerCase();
+  return (_plyCache[key] = { rows: rows, byLvl: byLvl, first: rows[0].lvl, last: rows[rows.length - 1].lvl,
+                             xpPer: num(xp), sheet: sheetName,
+                             past: /^(stop|none|no|0|nothing)$/.test(pastTxt) ? 'stop' : 'repeat',
+                             pastAuthored: pastRaw != null && pastTxt !== '' });
+}
+/** The ladder of a side: ply_lvl on the current side, ply_lvl_v2 (else ply_lvl) on the redesign's. */
+function plySideLadder_(base){
+  var lb = plyLadder_(PLY_SHEET);
+  if (base) return lb;
+  return plyLadder_(PLY_V2_SHEET) || lb;
+}
+/** The row a player on `lvl` is filling: its own, the row below a gap, the last one past the table (or null). */
+function plyRowAt_(lad, lvl){
+  if (lad.byLvl[lvl]) return lad.byLvl[lvl];
+  if (lvl > lad.last) return (lad.past === 'repeat') ? lad.byLvl[lad.last] : null;
+  if (lvl < lad.first) return lad.byLvl[lad.first];
+  for (var k = lvl - 1; k >= lad.first; k--) if (lad.byLvl[k]) return lad.byLvl[k];
+  return null;
+}
+/** One player replayed on a ladder: start on `lvl` with `x0` XP inside it, earn `X` more.
+ *  -> { rew: {res: amount}, ups, lvl, xp } (the level and the XP inside it at the end). */
+function plyReplay_(lad, lvl, x0, X){
+  var xp = Math.max(0, num(x0)) + Math.max(0, num(X)), cur = Math.round(num(lvl)), rew = {}, ups = 0;
+  while (ups < PLY_MAX_UPS){
+    var row = plyRowAt_(lad, cur);
+    if (!row || xp + 1e-9 < row.req) break;
+    xp -= row.req;
+    for (var r in row.rew) rew[r] = num(rew[r]) + num(row.rew[r]);
+    ups++; cur++;
+  }
+  return { rew: rew, ups: ups, lvl: cur, xp: xp };
+}
+/** data_ply_lvl -> { 'segment|PAYER': { list: [{L, x0, X, Xlv, ups, w}], W } } for the anchor arm (sheetVals_ filters
+ *  ab_variant), FAKE rows left out; null when the sheet is missing or lacks a required column. */
+function plyData_(){
+  if (_plyCache.data !== undefined) return _plyCache.data;
+  var v = sheetVals_(PLY_DATA_SHEET);
+  if (!v || v.length < 2) return (_plyCache.data = null);
+  var h = plyHdr_(v[0]), need = ['segment', 'payer_flag', 'start_level', 'xp_earned', 'players'];
+  for (var i = 0; i < need.length; i++) if (h[need[i]] == null) return (_plyCache.data = null);
+  var out = {}, n = 0;
+  for (var j = 1; j < v.length; j++){
+    var r = v[j] || [];
+    if (r[h['segment']] == null || r[h['segment']] === '') continue;
+    if (h['status'] != null && String(r[h['status']] || '').trim().toUpperCase() === 'FAKE') continue;
+    var w = num(r[h['players']]);
+    if (!(w > 0)) continue;
+    var X = Math.max(0, num(r[h['xp_earned']]));
+    var Xlv = (h['xp_from_levels'] != null && r[h['xp_from_levels']] !== '' && r[h['xp_from_levels']] != null)
+              ? Math.min(X, Math.max(0, num(r[h['xp_from_levels']]))) : X;      // no column: every XP is from levels
+    var key = segCanon_(r[h['segment']]) + '|' + String(r[h['payer_flag']] || '').trim().toUpperCase();
+    var cell = (out[key] = out[key] || { list: [], W: 0 });
+    cell.list.push({ L: Math.round(num(r[h['start_level']])), x0: (h['start_xp'] != null) ? Math.max(0, num(r[h['start_xp']])) : 0,
+                     X: X, Xlv: Xlv, w: w,
+                     ups: (h['level_ups'] != null && r[h['level_ups']] !== '' && r[h['level_ups']] != null) ? num(r[h['level_ups']]) : null });
+    cell.W += w; n++;
+  }
+  return (_plyCache.data = n ? out : null);
+}
+/** The sample of a cell: its own rows, else its parent segment's (250+ -> 100-249). { list, W, own } or null. */
+function plyCell_(seg, payer){
+  var D = plyData_();
+  if (!D) return null;
+  var c = segCanon_(seg), py = String(payer || '').trim().toUpperCase(), hops = 0;
+  while (c && hops++ < 4){
+    var cell = D[c + '|' + py];
+    if (cell) return { list: cell.list, W: cell.W, own: hops === 1, seg: c };
+    c = SEG_PARENT[c];
+  }
+  return null;
+}
+/** true when data_gains carries the Player Level category for some cell (the level-ups have left Core / Other). */
+function plyExportOn_(ds){
+  if (_plyCache.exp !== undefined) return _plyCache.exp;
+  var any = false;
+  try {
+    segMembers_(ds).concat([SEG_ALL]).forEach(function(sg){
+      ['NONPAYER', 'PAYER'].forEach(function(p){ if (!any && anyAmount_(ds.dataRow(PLY_CAT, sg, p))) any = true; });
+    });
+  } catch (e){ any = false; }
+  return (_plyCache.exp = any);
+}
+/** The replay of a cell on both ladders, per player over the pull's span:
+ *  { base, v2 (resource rows), upsBase, upsV2, upsMeasured | null, players, rows, pastShare, own } or null. */
+function plyE_(seg, payer){
+  var key = 'E|' + segCanon_(seg) + '|' + payer;
+  if (_plyCache[key] !== undefined) return _plyCache[key];
+  var cell = plyCell_(seg, payer), lb = plySideLadder_(true), lv = plySideLadder_(false);
+  if (!cell || !lb || !lv || !(cell.W > 0)) return (_plyCache[key] = null);
+  var kx = (lb.xpPer > 0 && lv.xpPer > 0) ? lv.xpPer / lb.xpPer : 1;
+  var eb = zeroRow_(), ev = zeroRow_(), ub = 0, uv = 0, um = 0, wm = 0, past = 0;
+  cell.list.forEach(function(p){
+    var rb = plyReplay_(lb, p.L, p.x0, p.X), rv = plyReplay_(lv, p.L, p.x0, (p.X - p.Xlv) + p.Xlv * kx), r;
+    for (r in rb.rew) if (eb[r] != null) eb[r] += p.w * rb.rew[r];
+    for (r in rv.rew) if (ev[r] != null) ev[r] += p.w * rv.rew[r];
+    ub += p.w * rb.ups; uv += p.w * rv.ups;
+    if (p.ups != null){ um += p.w * p.ups; wm += p.w; }
+    if (p.L > lb.last) past += p.w;
+  });
+  RESOURCES.forEach(function(r){ eb[r] /= cell.W; ev[r] /= cell.W; });
+  return (_plyCache[key] = { base: eb, v2: ev, upsBase: ub / cell.W, upsV2: uv / cell.W,
+                             upsMeasured: (wm > 0) ? um / wm : null, players: cell.W, rows: cell.list.length,
+                             pastShare: past / cell.W, own: cell.own, xpRatio: kx });
+}
+/** The span-to-window factor of a bottom-up Player Level amount (the sample covers the pull's span). */
+function plyScale_(seg, payer, ctx){
+  try { return (ctx && ctx.dataSpan) ? spanScale_(seg, payer, ctx) : 1; } catch (e){ return 1; }
+}
+/** TODAY's row: the export, and the base ladder's own replay where the export is silent on a resource. */
+function plyMeasured_(row, seg, payer, ds){
+  if (!PLY_LVL_ON) return row;
+  if (!plyExportOn_(ds)) return zeroRow_();                 // still inside Core / Other: never shown twice
+  var E = plyE_(seg, payer);
+  if (!E) return row;
+  var ctx = null; try { ctx = Context.get(); } catch (e){}
+  var sc = plyScale_(seg, payer, ctx), out = zeroRow_();
+  RESOURCES.forEach(function(r){ out[r] = (num(row[r]) > 0) ? num(row[r]) : num(E.base[r]) * sc; });
+  return out;
+}
+function simPlayerLevel(seg, payer, ctx){
+  var ds = ctx.ds, exp = ds.dataRow(PLY_CAT, seg, payer);
+  if (!PLY_LVL_ON) return exp;                              // carried
+  if (!plyExportOn_(ds)) return zeroRow_();
+  var E = plyE_(seg, payer);
+  if (!E) return copyRow_(exp);                             // no sample: carried (edits do not flow - plyNotes_)
+  var sc = plyScale_(seg, payer, ctx), out = zeroRow_();
+  RESOURCES.forEach(function(r){
+    var m = num(exp[r]), eb = num(E.base[r]) * sc, ev = num(E.v2[r]) * sc;
+    // D110: the card sim reads the bottom-up columns at the bare model's level on both sides
+    var bare = _cardModelLevel && BOTTOMUP_RES.indexOf(r) >= 0;
+    if (_baseSide){ out[r] = (bare || !(m > 0)) ? eb : m; return; }
+    if (bare || !(m > 0)){ out[r] = ev; return; }           // the export is silent: the replay on both sides
+    out[r] = (eb > 1e-12) ? m * ev / eb : m + ev;           // the export's level x the change; else plus the addition
+  });
+  return out;
+}
+/** What the Player Level row rests on - for change_summary row 4 and Fill all sims' pop-up. */
+function plyNotes_(){
+  var out = [], ds;
+  try { ds = Context.get().ds; } catch (e){ return out; }
+  if (!PLY_LVL_ON) return out;
+  var lb = plySideLadder_(true), lv = plySideLadder_(false);
+  if (!lb){ out.push('no ' + PLY_SHEET + ' sheet with a "Player level | XP req" header: the row is 0'); return out; }
+  var same = (lv === lb) || JSON.stringify(lv.rows) === JSON.stringify(lb.rows) && lv.xpPer === lb.xpPer;
+  out.push(PLY_SHEET + ': levels ' + lb.first + '-' + lb.last + ', XP req read as the XP INSIDE each level (' + lb.rows[0].req + ' .. ' +
+           lb.rows[lb.rows.length - 1].req + '), ' + (lb.xpPer > 0 ? lb.xpPer + ' XP per completed level' : 'no "Xp per Level" cell') +
+           '; past level ' + lb.last + ' ' + (lb.past === 'repeat' ? 'the last row repeats' : 'nothing is paid') +
+           (lb.pastAuthored ? '' : ' (ASSUMED - type "Levels past the table" + repeat / stop on the panel to set it)') +
+           (lv === lb ? '; no ' + PLY_V2_SHEET + ': the redesign reads ' + PLY_SHEET : (same ? '; ' + PLY_V2_SHEET + ' is identical' : '')));
+  if (!plyExportOn_(ds)){
+    out.push('data_gains has no "' + PLY_CAT + '" category yet: the level-up rewards are still inside Core / Other, so this row is 0 on both ' +
+             'sides and NO edit of ' + PLY_V2_SHEET + ' shows anywhere (PROMPT_player_level.md)');
+    return out;
+  }
+  if (!plyData_()){
+    out.push('no usable ' + PLY_DATA_SHEET + ': the row is the export carried, reward and requirement edits do not flow');
+    return out;
+  }
+  // the replay against what was measured, and how much of the population the table covers
+  var offs = [], pasts = [], miss = [];
+  segMembers_(ds).concat([SEG_ALL]).forEach(function(sg){
+    ['NONPAYER', 'PAYER'].forEach(function(p){
+      var E = plyE_(sg, p);
+      if (!E){ miss.push(sg + ' ' + p); return; }
+      if (E.upsMeasured != null && E.upsMeasured > 0.05 && Math.abs(E.upsBase / E.upsMeasured - 1) > 0.10)
+        offs.push(sg + ' ' + p + ' ' + (Math.round(E.upsBase * 10) / 10) + ' vs ' + (Math.round(E.upsMeasured * 10) / 10));
+      if (E.pastShare > 0.25) pasts.push(sg + ' ' + p + ' ' + Math.round(E.pastShare * 100) + '%');
+    });
+  });
+  if (miss.length) out.push('no ' + PLY_DATA_SHEET + ' rows for ' + miss.join(', ') + ': carried');
+  if (offs.length) out.push('THE BASE LADDER DOES NOT REPRODUCE THE MEASURED LEVEL-UPS (replayed vs measured per player): ' + offs.join(', ') +
+                            ' - the requirements, the XP per level or the rule past the table are not what the game ran');
+  if (pasts.length) out.push('players already past level ' + lb.last + ' at the start: ' + pasts.join(', ') +
+                             ' - for them only the last row' + (lb.past === 'repeat' ? '' : ' (nothing)') + ' applies, so edits of the rows below reach the others only');
+  // the config sheet against the table the game ran
+  var tv = sheetVals_(PLY_TABLE_SHEET);
+  if (tv && tv.length > 1){
+    var th = plyHdr_(tv[0]), bad = [], more = 0;
+    if (th['player_level'] != null){
+      for (var j = 1; j < tv.length; j++){
+        var lvl = Math.round(num(tv[j][th['player_level']])), row = lb.byLvl[lvl];
+        if (!(lvl > 0)) continue;
+        if (!row){ if (lvl > lb.last) more = Math.max(more, lvl); continue; }
+        var xr = (th['xp_required'] != null && num(tv[j][th['xp_required']]) > 0) ? num(tv[j][th['xp_required']])
+               : ((th['xp_between_p50'] != null) ? num(tv[j][th['xp_between_p50']]) : 0);
+        if (xr > 0 && Math.abs(xr / row.req - 1) > 0.05) bad.push('level ' + lvl + ' XP ' + row.req + ' vs ' + Math.round(xr));
+        var diff = [];
+        for (var name in RES_MAP){
+          if (th[name.toLowerCase()] == null) continue;
+          var obs = num(tv[j][th[name.toLowerCase()]]), cfg = num(row.rew[RES_MAP[name]]);
+          if (Math.abs(obs - cfg) > 0.05 * Math.max(1, cfg)) diff.push(name + ' ' + cfg + ' vs ' + (Math.round(obs * 100) / 100));
+        }
+        if (diff.length) bad.push('level ' + lvl + ' ' + diff.join(', '));
+      }
+      if (bad.length) out.push(PLY_SHEET + ' DIFFERS FROM THE TABLE THE GAME RAN (' + PLY_TABLE_SHEET + ', sheet vs data): ' +
+                               bad.slice(0, 12).join('; ') + (bad.length > 12 ? '; ... ' + (bad.length - 12) + ' more' : ''));
+      if (more) out.push(PLY_TABLE_SHEET + ' has level-ups up to level ' + more + ': add those levels to ' + PLY_SHEET + ' / ' + PLY_V2_SHEET);
+    }
   }
   return out;
 }
@@ -2270,7 +2570,8 @@ var _packAnchorCache = {};
 // the measured tier) or that pay no pack at all.
 var PACK_ANCHOR_SKIP = { 'Rainbow Maker':1, 'ToF':1, 'Season Pass (Free)':1, 'Season Pass (Paid)':1,
                          'Core':1, 'Saga':1, 'River Rush':1, 'Col - Sets':1, 'Col - Albums':1,
-                         'Mighty Ice Cream':1 };   // D102: anchors itself (newLbSim_)
+                         'Mighty Ice Cream':1,     // D102: anchors itself (newLbSim_)
+                         'Player Level':1 };       // D122: anchors itself (simPlayerLevel / plyMeasured_)
 
 /** ctx with cal_curr on BOTH calendar slots, its own SPT memo, flagged as the anchor side. */
 function baseCtx_(ctx){
@@ -3099,6 +3400,7 @@ function resetModuleCaches_(){
   _nsDataCache = undefined; _nsCurveCache = {}; _nsNoteSet = {}; _nsNotes = [];   // D106: Night Sky round data
   _nsReplayCache = {};                                   // D111: Night Sky ladder replays
   _collBlockCache = {}; _collNoteSet = {}; _collNotes = [];   // D108 / D112: per-segment collection blocks + notes
+  _plyCache = {};                                        // D122: the player-level ladders, sample and replays
   if (typeof _settleCache !== 'undefined') _settleCache = null;       // EcoGainsSim_Daily.gs
   if (typeof _econPick !== 'undefined') _econPick = null;            // D94 (EcoGainsSim_Daily.gs)
   if (typeof _colDailyCache !== 'undefined') _colDailyCache = null;   // CardOpenings.gs
@@ -7900,7 +8202,8 @@ function ECOGAINS_BUILD(nonce){
   row('ToF reward block is split (D37)', has('tofLadderRow_'), true);
   row('Sim per Segment partition is total (D36)', has('spsGroupOf_'), true);
   row('ToF is in the refresh list (D35)', REFRESH_SHEETS.indexOf('ToF') >= 0, true);
-  row('categories (D102: Mighty Ice Cream appended)', CATEGORY_ORDER.length, 30);
+  row('categories (D122: Player Level appended)', CATEGORY_ORDER.length, 31);
+  row('Player Level is a simulated source (D122)', has('simPlayerLevel') && SOURCES['Player Level'] === simPlayerLevel, true);
   // D120: the play-by-play is a menu run that opens the day's envelopes with the card sim's own routine
   row('play-by-play is the menu run (D120)', has('pbpFill_') && has('pbpDay_'), true);
   row('card season can stop before a day (D120)', has('runOneCardSeason_') && src('runOneCardSeason_').indexOf('stopBeforeDay') >= 0, true);
@@ -7967,6 +8270,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_ns_rounds','data_ns_progress',   // D106: Night Sky round claims and the streak-progress curve
   'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
   'Ri','Ri_v2','data_rr_runs','data_rr_days','data_rr_places',   // D113: River Rush (RiverRush.gs, the Ri local sim); data_rr_picks not read since D117
+  'ply_lvl','ply_lvl_v2','data_ply_lvl','data_ply_lvl_table',    // D122: Player Level
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.

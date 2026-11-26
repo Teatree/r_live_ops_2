@@ -83,9 +83,13 @@
  *      PAID one for payers.
  *  12. River Rush (RiverRush.gs): Sampled = the trace climbs the ladder, claims on the plays;
  *      Expected = the luck participant's own measured runs of the day, claims at day end.
+ *  13. PLAYER LEVEL (D122): the player starts the pull at the Luck percentile of the cell's players by level
+ *      (data_ply_lvl: a real player's level and XP inside it), is carried to the morning of the day on the
+ *      share of that player's XP the days before it hold, then earns 'Xp per Level' per completed level;
+ *      filling the level's requirement on ply_lvl (cal_curr) / ply_lvl_v2 (cal_new) pays its row on that play.
  ************************************************************************************************/
 
-var PBP_BUILD = 'EcoGainsSim_PBP.gs  D121 2026-11-26';
+var PBP_BUILD = 'EcoGainsSim_PBP.gs  D122 2026-11-26';
 var PBP_SHEET = 'EcoGainsSim_PlybyPly';
 var PBP_FF_JOIN_UL = 60;   // min Unlimited Lives on opt-in (Flock Flurry design PDF)
 var PBP_HH_TOKENS_PER_WIN = 1.5;  // HH config 1/2/3 by difficulty, level mix ~1.5 (note 3)
@@ -129,6 +133,7 @@ var PBP_SPEC = /*PBP_SPEC_JSON*/{
     {"key": "Season Pass",           "title": "Season Pass",        "n": "tier",      "unit": "SPT",           "activity": "spt"},
     {"key": "Album",                 "title": "Album",              "n": "set",       "unit": "cards",         "activity": "cards"},
     {"key": "Daily Night Sky Prize", "title": "Night Sky",          "n": "round",     "unit": "wins in a row", "activity": "streak"},
+    {"key": "Player Level",          "title": "Player level",       "n": "level",     "unit": "XP",            "activity": "wins"},
     {"key": "River Rush",            "title": "River Rush",         "n": "round",     "unit": "wins in a row", "activity": "streak"},
     {"key": "Rainbow Maker",         "title": "Rainbow Maker",      "n": "milestone", "unit": "matchables",    "activity": "match"},
     {"key": "Hatchling Hideaway",    "title": "Hatchling Hideaway", "n": "gate",      "unit": "tokens",        "activity": "wins"},
@@ -179,8 +184,9 @@ var PBP_NOTES = [
   '7. RIVER RUSH: a round needs its wins in a row. Sampled: the trace climbs the ladder. Expected: the Luck participant\'s own measured runs of the day, paid at day end; the bar then shows the start of the day on every play and the end of the day on row E.',
   '8. SEASON PASS: points at session start = the cell\'s SPT per active day x the days this player played before today. Every tier crossed today pays its free reward (and the paid one for payers). Core level completions pay the difficulty-mix SPT on each win; SPT x2 minutes are cashed at day end, capped at the day\'s wins.',
   '9. ALBUM: the same player\'s card-sim season (same segment, payer, Seed) is played up to yesterday. Every envelope today\'s ledger grants is opened on its own row by the card sim\'s own rules; set and album completions pay into the inventory. The album always uses Seed, also in Expected mode. Col_Cards_Daily is a separate run of the whole season and can show other envelopes for this day.',
-  '10. NOT IN THIS VIEW: Mighty Doors runs (tickets are counted, runs are not played, so their envelopes are missing), team events, offers and purchases, the envelopes the album calibration carries per active day.',
-  '11. cal_curr reads the base config sheets, cal_new the _v2 ones. Saga pays the full node bundle at node boundaries of the absolute level. Daily Gift is always claimed at session start (one config variant, never an average).'
+  '10. PLAYER LEVEL: the player starts where a real player of the cell stood (the Luck percentile by level, data_ply_lvl), carried to the morning of the day; every completed level gives the sheet\'s Xp per Level, and filling the level\'s XP req on ply_lvl (cal_curr) or ply_lvl_v2 (cal_new) pays its row on that play. Past the table\'s last level the last row repeats unless the sheet says stop.',
+  '11. NOT IN THIS VIEW: Mighty Doors runs (tickets are counted, runs are not played, so their envelopes are missing), team events, offers and purchases, the envelopes the album calibration carries per active day.',
+  '12. cal_curr reads the base config sheets, cal_new the _v2 ones. Saga pays the full node bundle at node boundaries of the absolute level. Daily Gift is always claimed at session start (one config variant, never an average).'
 ];
 
 // calendar label -> event spec. The LADDERS come from the engine's specs (LB_R_SPECS / COLL_R_SPECS);
@@ -324,6 +330,12 @@ function pbpSimulate_(a){
   // Saga node ladder ({levels, rew} per node, cycled every sum(levels) levels): a node pays its
   // FULL bundle on the win whose ABSOLUTE level lands on that node's cumulative boundary.
   var sagaNodes = pbpSagaNodes_(a.cal, cfgSeg);
+  var ply = pbpPlyStart_(a, ctx, base);                    // D122: null when the ladder or the players' data is missing
+  var plySnap = function(){
+    var row = plyRowAt_(ply.lad, ply.lvl);
+    return row ? { n: ply.lvl, done: Math.min(ply.xp, row.req), req: row.req } : { n: ply.lvl, max: true };
+  };
+  if (ply.ok) ply.s0 = plySnap();
   var sagaEnds = [], sagaCycle = 0;
   sagaNodes.forEach(function(n){ sagaCycle += Math.max(1, n.levels); sagaEnds.push(sagaCycle); });
   var progress = active.filter(function(ev){ return ev.family === 'token' || ev.family === 'rm' || ev.family === 'score'; });
@@ -337,6 +349,15 @@ function pbpSimulate_(a){
   });
   plays.forEach(function(pl){
     pl.inc = {}; pl.grants = [];
+    if (ply.ok && pl.win){                                  // D122: a completed level's XP, and every level it fills
+      ply.xp += ply.xpPer;
+      for (var guard = 0, prow; guard < 50 && (prow = plyRowAt_(ply.lad, ply.lvl)) && ply.xp + 1e-9 >= prow.req; guard++){
+        ply.xp -= prow.req;
+        pl.grants.push({ cat: 'Player Level', rew: prow.rew, note: 'level ' + ply.lvl + ' completed (' + pbpNum_(prow.req) + ' XP)' });
+        ply.lvl++;
+      }
+    }
+    if (ply.ok) pl.ply = plySnap();
     if (!pl.win){
       progress.forEach(function(ev){                       // a loss steps completion tiers down
         if (ev.earn === 'tiers') ev.tierIdx = Math.max(0, ev.tierIdx - 1);
@@ -505,11 +526,34 @@ function pbpSimulate_(a){
 
   return { N: N, p: p, q: q, startLevel: startLevel, plays: plays, active: active,
            progress: progress, grantsS: grantsS, grantsE: grantsE, beh: beh, st: st,
-           base: base, cfgSeg: cfgSeg, skipped: skipped, eSPT: eSPT, wins: winCount, trace: trace,
+           base: base, cfgSeg: cfgSeg, skipped: skipped, eSPT: eSPT, wins: winCount, trace: trace, ply: ply,
            traceRow: pbpTraceRow_(a, trace, N, winCount),
            sagaNodes: sagaNodes, sagaEnds: sagaEnds, sagaCycle: sagaCycle };
 }
 
+/** D122: the simulated player's level on the morning of a.day - { ok, lad, lvl, xp, xpPer, from } - or { ok: false,
+ *  why } (why = '' when the workbook has no ply_lvl sheet at all: an older workbook, nothing to say). */
+function pbpPlyStart_(a, ctx, base){
+  if (typeof plySideLadder_ !== 'function' || typeof PLY_LVL_ON === 'undefined' || !PLY_LVL_ON) return { ok: false, why: '' };
+  var lad = plySideLadder_(base);
+  if (!lad) return { ok: false, why: '' };
+  if (!(lad.xpPer > 0)) return { ok: false, why: 'no "Xp per Level" value on ' + lad.sheet };
+  var cell = plyCell_(a.seg, a.payer);
+  if (!cell) return { ok: false, why: 'no ' + PLY_DATA_SHEET + ' rows for this cell yet (the player\'s level and XP at the start): PROMPT_player_level.md' };
+  // the Luck percentile of the cell's players, ordered by level then by XP inside it
+  var list = cell.list.slice().sort(function(x, y){ return (x.L - y.L) || (x.x0 - y.x0); });
+  var q = { p25: .25, p50: .5, p75: .75 }[a.luck] || .5, acc = 0, pick = list[list.length - 1];
+  for (var i = 0; i < list.length; i++){ acc += list[i].w; if (acc >= q * cell.W - 1e-9){ pick = list[i]; break; } }
+  // carried to the morning of the day: the share of that player's XP the days before it hold (by activity)
+  var b = ctx.ds.beh(a.seg, a.payer) || {}, wd = num(b.weekday_active_rate), we = num(b.weekend_active_rate);
+  var sp = ctx.dataSpan, d0 = sp ? sp.first : 1, d1 = sp ? sp.last : windowDays_();
+  var den = pDaySum_(d0, d1, wd, we), frac = (den > 0) ? pDaySum_(d0, a.day - 1, wd, we) / den : 0;
+  var lb = plySideLadder_(true), kx = (!base && lb && lb.xpPer > 0) ? lad.xpPer / lb.xpPer : 1;
+  var st = plyReplay_(lad, pick.L, pick.x0, ((pick.X - pick.Xlv) + pick.Xlv * kx) * Math.max(0, frac));
+  return { ok: true, lad: lad, lvl: st.lvl, xp: st.xp, xpPer: lad.xpPer,
+           from: 'the ' + a.luck + ' player of the cell by level (level ' + pick.L + ', ' + pbpNum_(pick.x0) + ' XP at the pull\'s start), ' +
+                 'plus ' + Math.round(frac * 100) + '% of the ' + pbpNum_(pick.X) + ' XP they earned in the pull for the days before today' };
+}
 /** D121: one real player-day for a Sampled run - { seq: [true|false per play], rec, shapes, weight, key } - or
  *  null when data_ns_runs has no rows for the ladder the segment plays. The day is drawn by player-days on its
  *  own seeded stream (so the rest of the session's draws do not move with it); the same stream places the
@@ -1020,6 +1064,9 @@ function pbpDay_(a, opts){
     if (!s.bestSet) return { n: s.setsDone, max: true };
     return { n: s.setsDone + 1, done: s.bestSet.owned, req: s.bestSet.size };
   };
+  var plyNow = (sim.ply && sim.ply.ok) ? sim.ply.s0 : null;   // D122
+  if (plyNow) T['Player Level'] = function(){ return plyNow; };
+  else if (sim.ply && sim.ply.why) notes.push('Player level not shown: ' + sim.ply.why + '.');
   var boards = {};
   sim.active.forEach(function(ev){
     if (ev.family === 'token' || ev.family === 'rm'){
@@ -1137,6 +1184,7 @@ function pbpDay_(a, opts){
     completed = pl.win ? pl.level : pl.level - 1;
     sim.progress.forEach(function(ev){ if (pl.inc[ev.cat] != null) cum[ev.cat] = pl.inc[ev.cat]; });
     if (nsNow && pl.ns) nsNow = pl.ns;
+    if (plyNow && pl.ply) plyNow = pl.ply;
     sim.active.forEach(function(ev){ if (ev.family === 'rr' && ev.rr && ev.rr.state && ev.rr.state[pl.n]) rrNow = ev.rr.state[pl.n]; });
     begin(pl.n, pl.level, pl.win ? 'WIN' : 'LOSS', pl.streak, pbpMult_(sim, pl));
     if (pl.win && sim.eSPT > 1e-9) happen({ cat: 'Core', rew: { 'SPT': sim.eSPT }, silent: true });   // note 10
@@ -1269,6 +1317,11 @@ function pbpToday_(a, sim, sp, album, boards){
               pbpNum_(sp.perDay) + ' SPT per active day x ' + pbpNum_(sp.before) + ' days played before today' +
               (sp.own ? ' (this player\'s card-sim season)' : ' (the cell\'s expected days)') +
               (t < sp.cum.length ? '; next: ' + pbpBundle_(sp.free[t] || {}) : '')]);
+  }
+  if (sim.ply && sim.ply.ok){
+    var ps = sim.ply.s0, prow = plyRowAt_(sim.ply.lad, ps.n);
+    out.push(['Player level', 'goal', 'always on', A('wins'), st0(ps, G['Player Level']),
+              (prow ? 'next: ' + pbpBundle_(prow.rew) + '; ' : '') + '+' + pbpNum_(sim.ply.xpPer) + ' XP per completed level (' + sim.ply.lad.sheet + '); ' + sim.ply.from]);
   }
   if (album && album.ok){
     var d0 = album.res.daily || [], last = d0.length ? d0[d0.length - 1] : null;

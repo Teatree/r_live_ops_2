@@ -72,7 +72,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD() like every other engine file.
-var SIMFILL_BUILD = 'SimFill.gs          D120 2026-11-25';
+var SIMFILL_BUILD = 'SimFill.gs          D122 2026-11-26';
 
 /**
  * The sheets to scan. REFRESH_SHEETS (EcoGainsSim_v4.gs) is the list refreshSims_ already
@@ -353,8 +353,16 @@ function simFillAddSegBlocks_(ss, sheetName){
 // engine label the table already has, in engine order; only into a row that is blank across the sheet's
 // used width and above the next table's tag. A table with no blank row under it (the A. 0 appendix, with
 // the legend directly below) is left as it is - the pop-up lists the source as not on the sheet there.
-// Nothing is inserted, nothing moves. SIMFILL_APPEND_SOURCES = false turns it off.
+// SIMFILL_APPEND_SOURCES = false turns it off.
+// D122 (2026-11-26): Mighty Ice Cream used that spacer up, so the next appended source ('Player Level') has
+// no blank row: the next table's tag sits directly under the table. When the row under the table's last
+// engine label is not free, ONE sheet row is inserted there (format of the row above). The tables of a grid
+// sheet are stacked top to bottom (simFillSegTags_: a tag in the first two columns), so the new row cuts
+// through no other table; every anchor is located by label AFTER this step, and Sheets moves formulas and
+// charts that point below it by itself. Each insert is named in the pop-up.
+// SIMFILL_INSERT_SOURCE_ROWS = false restores D102 (no blank row = listed as not on the sheet).
 var SIMFILL_APPEND_SOURCES = true;
+var SIMFILL_INSERT_SOURCE_ROWS = true;
 /** Writes the missing trailing engine labels under each table of a grid sheet; returns what it added. */
 function simFillAppendSources_(ss, sheetName){
   var added = [];
@@ -367,17 +375,29 @@ function simFillAppendSources_(ss, sheetName){
     var w = v.reduce(function(m, row){ return Math.max(m, row.length); }, 0);
     var blank = function(r){ return !((v[r - 1] || []).some(function(x){ return simFillTxt_(x) !== ''; })); };
     tags.forEach(function(t, i){
-      var lim = (i + 1 < tags.length) ? tags[i + 1].r - 1 : Infinity;   // never onto the next table's tag
-      var seen = {}, r = t.r + 2;
-      while (r <= v.length && simFillTxt_((v[r - 1] || [])[t.c - 1]) !== ''){ seen[simFillTxt_(v[r - 1][t.c - 1])] = r; r++; }
+      // the label run stops at the next table's tag: with no spacer row left (D122) the next table starts
+      // directly under this one, and its labels are not this table's
+      var seen = {}, r = t.r + 2, stop = (i + 1 < tags.length) ? tags[i + 1].r : Infinity;
+      while (r <= v.length && r < stop && simFillTxt_((v[r - 1] || [])[t.c - 1]) !== ''){ seen[simFillTxt_(v[r - 1][t.c - 1])] = r; r++; }
       // the table ends at its last ENGINE label - text under it without a blank row (the legend under
       // the last table) is not part of it, so nothing is ever written past it
       var end = -1, lastIdx = -1;
       CATEGORY_ORDER.forEach(function(c, k){ if (seen[c] !== undefined){ lastIdx = k; end = Math.max(end, seen[c]); } });
       if (lastIdx < 0) return;                                     // not an engine table
       CATEGORY_ORDER.slice(lastIdx + 1).forEach(function(lab){
-        var nr = end + 1;
-        if (seen[lab] !== undefined || nr > lim || !blank(nr)) return;
+        var nr = end + 1, ins = false;
+        var lim = (i + 1 < tags.length) ? tags[i + 1].r - 1 : Infinity;   // never onto the next table's tag
+        if (seen[lab] !== undefined) return;
+        if (nr > lim || (nr <= v.length && !blank(nr))){
+          // D122: no free row under the table - insert one
+          if (!SIMFILL_INSERT_SOURCE_ROWS || typeof sh.insertRowAfter !== 'function') return;
+          sh.insertRowAfter(end);
+          var fresh = [];
+          for (var q = 0; q < w; q++) fresh.push('');
+          v.splice(end, 0, fresh);
+          for (var k = i + 1; k < tags.length; k++) tags[k].r++;
+          ins = true;
+        }
         var src = sh.getRange(end, 1, 1, w), dst = sh.getRange(nr, 1, 1, w);
         try {
           if (typeof src.copyTo === 'function' && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.CopyPasteType)
@@ -387,7 +407,7 @@ function simFillAppendSources_(ss, sheetName){
         v[nr - 1] = v[nr - 1] || [];
         v[nr - 1][t.c - 1] = lab;
         seen[lab] = nr; end = nr;
-        added.push(t.tag + ': ' + lab);
+        added.push(t.tag + ': ' + lab + (ins ? ' (row ' + nr + ' inserted)' : ''));
       });
     });
   } catch (e){
@@ -949,6 +969,9 @@ function fillAllSims(){
   // D112: the per-segment collection ladders (Hatchling): gates whose requirement / rewards differ between the sheets
   if (typeof collNotes_ === 'function'){ var cln = collNotes_();
     if (cln.length) lines.push('', 'HATCHLING HIDEAWAY - what the redesign sheet changes against the base sheet:', '   ' + cln.join('\n   ')); }
+  // D122: the Player Level row - the ladder reading, the data it waits for, the replay against the measured level-ups
+  if (typeof plyNotes_ === 'function'){ var pln = plyNotes_();
+    if (pln.length) lines.push('', 'PLAYER LEVEL - what its row rests on:', '   ' + pln.join('\n   ')); }
   lines.push('', 'These blocks no longer follow a config edit - re-run this after every edit.');
   simFillPopup_('Fill all sims', lines.join('\n'));
   return done.length;

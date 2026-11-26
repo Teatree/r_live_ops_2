@@ -236,16 +236,24 @@ function GATES(){
     let under = 0, blocks = 0;
     tags.forEach(t => { const r = vv.findIndex((row, i) => i > t.r && String(row[t.c - 1]).trim() === 'Col - Albums');
       if (r < 0) return; blocks++; if (String((vv[r + 1] || [])[t.c - 1]).trim() === MIC) under++; });
-    gate('10 the label lands under Col - Albums wherever a blank row follows', added.length === under && under > 0,
-      under + ' of ' + blocks + ' tables (' + added.join('; ') + ')');
+    const addedMic = added.filter(a => a.indexOf(': ' + MIC) > 0);
+    gate('10 the label lands under Col - Albums in every table (the blank row under it, or a row inserted there - D122)',
+      addedMic.length === under && under === blocks && under > 0, under + ' of ' + blocks + ' tables (' + added.join('; ') + ')');
     gate('10 a second run adds nothing', simFillAppendSources_(ss, SH).length === 0);
     const lay = simFillLayoutAnchors_(SH, vv, vv.length, 60);
     const mapped = lay.anchors.filter(a => a.map && a.map.rows[MIC] !== undefined).length;
     gate('10 the fill maps the new row (SIM and DIFF blocks)', mapped === 2 * under, mapped + ' anchors');
-    let othersSame = true;
-    v0.forEach((row, r) => row.forEach((x, c) => { if (String(x) !== String((vv[r] || [])[c]) && String((vv[r] || [])[c]) !== MIC) othersSame = false; }));
-    gate('10 nothing else on the sheet changes', othersSame);
-    data[SH].values = v0;
+    // D122: a table with no blank row under it gets one INSERTED. Rule: with the rows that now start with an appended
+    // label taken out (inserted ones) or blanked back (a spacer that was used), the sheet is what it was
+    const appended = {}; CATEGORY_ORDER.slice(CATEGORY_ORDER.indexOf(MIC)).forEach(c => { appended[c] = true; });
+    const insertedRows = {}; (data[SH].inserted || []).forEach((p, k, all) => { let q = p; all.slice(k + 1).forEach(p2 => { if (p2 <= q) q++; }); insertedRows[q] = true; });
+    const rest = [];
+    vv.forEach((row, r) => { if (insertedRows[r + 1]) return;
+      rest.push(row.map((x, c) => (c === tags[0].c - 1 && appended[String(x).trim()]) ? '' : x)); });
+    let othersSame = rest.length === v0.length || rest.slice(v0.length).every(row => row.every(x => String(x) === ''));
+    v0.forEach((row, r) => row.forEach((x, c) => { if (String(x) !== String((rest[r] || [])[c] == null ? '' : (rest[r] || [])[c])) othersSame = false; }));
+    gate('10 nothing else on the sheet changes (inserted rows aside)', othersSame, (data[SH].inserted || []).length + ' rows inserted');
+    data[SH].values = v0; delete data[SH].inserted;
   } else gate('10 (skipped: no EcoGainsSim sheet in the dump)', true);
 
   // ---- 11 PBP / calendar stats ----------------------------------------------------------------------------

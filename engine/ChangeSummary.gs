@@ -60,7 +60,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD().
-var CHANGESUM_BUILD = 'ChangeSummary.gs  D112 2026-11-19';
+var CHANGESUM_BUILD = 'ChangeSummary.gs  D122 2026-11-26';
 
 var CS_SHEET = 'change_summary';
 var CS_SEGMENTS = ['0-9', '10-19', '20-39', '40-99', '100+'];   // the fallback: a pull with no data_seg_beh rows
@@ -433,6 +433,11 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp){
   if (typeof collNotes_ === 'function'){
     var cln = collNotes_();
     if (cln.length) red.push('HATCHLING HIDEAWAY (D112): ' + cln.join(' / '));
+  }
+  // D122: what the Player Level row rests on (the ladder reading, the data it waits for, the replay check)
+  if (typeof plyNotes_ === 'function'){
+    var pln = plyNotes_();
+    if (pln.length) red.push('PLAYER LEVEL (D122): ' + pln.join(' / '));
   }
   red.push('The sheet holds values: an edit to any input sheet after this run turns row 2 red (STALE) until the next fill.');
   r4[0] = red.join('   |   ');

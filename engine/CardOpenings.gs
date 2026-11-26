@@ -73,7 +73,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var CARDSIM_BUILD = 'CardOpenings.gs     D120 2026-11-25';
+var CARDSIM_BUILD = 'CardOpenings.gs     D122 2026-11-26';
 
 
 var SHEET_SIM   = 'Col_Cards_Daily';   // renamed from 'SimOutput' 2026-08-18
@@ -1050,7 +1050,7 @@ var CARD_ALWAYS_ON_PACKS = true;
 // D79: each player climbs the Season Pass on their own SPT (spTrackForCard_ in the engine). false ->
 // every player of a cell opens the envelopes of the cohort's mean tier, the pre-D79 card sim.
 var CARD_SP_PER_PLAYER = true;
-var CARD_ALWAYS_ON_CATS  = ['Daily Gift', 'Saga'];
+var CARD_ALWAYS_ON_CATS  = ['Daily Gift', 'Saga', 'Player Level'];   // D122: an envelope typed on ply_lvl_v2 is opened too
 function alwaysOnPacks_(seg, payer, ctx, pWd, pWe){
   if (!CARD_ALWAYS_ON_PACKS || typeof resultRow_ !== 'function' || typeof pDaySum_ !== 'function') return [];
   var pd = pDaySum_(1, DAILY_DAYS, pWd, pWe);

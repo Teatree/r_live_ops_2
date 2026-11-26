@@ -214,6 +214,14 @@ function mkSheet(name) {
     },
     // D89: the menu runs that write their own sheets (album_summary, album_calibration, export_scale)
     clear: () => { sh.values = []; sh.merges = []; },
+    // D122: Fill all sims inserts a row under a table that has no blank one for an appended source
+    insertRowAfter: (r) => {
+      const w = sh.values.reduce((m, row) => Math.max(m, row.length), 0);
+      while (sh.values.length < r) sh.values.push(new Array(w).fill(''));
+      sh.values.splice(r, 0, new Array(w).fill(''));
+      (sh.merges || []).forEach(mg => { if (mg && typeof mg.r === 'number'){ if (mg.r > r) mg.r++; else if (mg.r + (mg.nr || 1) - 1 > r) mg.nr++; } });
+      sh.inserted = (sh.inserted || []).concat([r + 1]);
+    },
     setHiddenGridlines: () => {},
     // D120: column visibility, recorded (data[name].hidden[col]) so a gate can read it back
     hideColumns: (c, n) => { sh.hidden = sh.hidden || {}; for (let i = 0; i < (n || 1); i++) sh.hidden[c + i] = true; },
@@ -366,6 +374,9 @@ function resetSheetCache_mock(){
   for (let r = hdrRow + 1; hdrRow >= 0 && labC >= 0 && r < egv.length; r++) {
     const v = String((egv[r] || [])[labC] || '').trim();
     if (v === '') break;
+    // D122: the next table's tag (a cell with 'Source' under it) ends this one - once the spacer rows are used up
+    // (Mighty Ice Cream, Player Level) the next table starts directly below and its labels are not this table's
+    if (String((egv[r + 1] || [])[labC] || '').trim() === 'Source') break;
     labels.push(v);
   }
   // D102: the sheet's labels are CATEGORY_ORDER row for row; a TRAILING engine label the sheet does not have

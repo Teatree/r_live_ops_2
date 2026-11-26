@@ -33,7 +33,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var SPS_BUILD     = 'SimPerSegmentFill.gs D98 2026-11-06';
+var SPS_BUILD     = 'SimPerSegmentFill.gs D122 2026-11-26';
 
 
 var SPS_SHEET = 'Sim per Segment';
@@ -63,7 +63,7 @@ var SPS_ECON_SHEET = 'data_econ';                      // seg | payer_flag | cur
 var SPS_GROUPS = {
   'PAID': ['IAPs','Season Pass (Paid)'],
   'ADS' : ['Ads'],
-  'CORE': ['Core','Saga','Daily Gift'],
+  'CORE': ['Core','Saga','Daily Gift','Player Level'],   // D122 (user): the level-up rewards are CORE
   'META': ['Bomb Challenge',"Bomb's Ballet",'Chuck Challenge','Daily Night Sky Prize','Flock Flurry',
            'Hatchling Hideaway','Jigsaw','Kite Festival','Level Race','Other','Photoshoot',
            'Red Challenge','River Rush','Season Pass (Free)','Target Day','Team Event','Team Race',

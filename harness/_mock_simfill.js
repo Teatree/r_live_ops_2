@@ -250,9 +250,13 @@ function GATES() {
         if (_sheetValsCache[nm] === undefined) reads[nm] = (reads[nm] || 0) + 1;
         return orig(nm);
       };
-      setF('EcoGainsSim', 39, 2,
+      // blocks 2 and 3's SIM anchors, read off the layout (they were rows 39 / 71 until the fill began to insert
+      // a row under a table that has no blank one - D122)
+      const vNow = data['EcoGainsSim'].values;
+      const simNow = simFillLayoutAnchors_('EcoGainsSim', vNow, vNow.length, 60).anchors.filter(a => a.formula.indexOf('ECOGAINS_SIM(') >= 0);
+      setF('EcoGainsSim', simNow[1].row, simNow[1].col,
         '=LET(payer, $B$3, segment, $A$5, ECOGAINS_SIM(payer, segment, sim_refresh!$A$1))');
-      setF('EcoGainsSim', 71, 2,
+      setF('EcoGainsSim', simNow[2].row, simNow[2].col,
         '=LET(payer, $B$3, segment, $A$5, ECOGAINS_DIFF(payer, segment, sim_refresh!$A$1))');
       fillAllSims();
       sheetVals_ = orig;
@@ -419,7 +423,12 @@ function GATES() {
     check('LABEL MAP: the sources and resources the layout has no label for are NAMED in the pop-up',
       alerts.some(t => /NOT ON THE SHEET/.test(t) && missingSrc.every(m => t.indexOf(m) >= 0) && missingRes.every(m => t.indexOf(m) >= 0)),
       'missing ' + missingSrc.join(', ') + ' / ' + missingRes.join(', ') + ' | ' + alerts.join(' | ').slice(0, 300));
-    check('LABEL MAP: the next block\'s tag row is untouched', JSON.stringify(data['EcoGainsSim_HC'].values[nextTagRow - 1]) === belowBefore);
+    // D122: the fill may insert rows above it (a trailing source with no blank row under the table) - the tag row
+    // is followed down by the rows inserted at or above it, and must hold what it held
+    let tagRowNow = nextTagRow;
+    (data['EcoGainsSim_HC'].inserted || []).forEach(p => { if (p <= tagRowNow) tagRowNow++; });
+    check('LABEL MAP: the next block\'s tag row is untouched', JSON.stringify(data['EcoGainsSim_HC'].values[tagRowNow - 1]) === belowBefore,
+      'row ' + nextTagRow + ' -> ' + tagRowNow);
     if (had) data['EcoGainsSim_HC'] = had; else delete data['EcoGainsSim_HC'];
   }
   // a PERMUTED label list: swap two source labels on the sheet -> the values follow the labels
