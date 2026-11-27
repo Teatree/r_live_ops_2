@@ -9,6 +9,7 @@
 //      edits, an addition the base never paid, the parent's sample, groups, notes, the daily view
 //   F  Fill all sims gives the source its row on the grid sheets (a row inserted where no blank one is left)
 //   P  the play-by-play goal
+//   S  D123: a pull that does not measure the XP inside the starting level - each player replayed from evenly spaced points
 //   W  D122b: why a row reads 0 is said where it is looked for (the Model key, the head of the notes row); the pull's own
 //      defects (data_gains rows listed twice, segments split differently in data_gains and data_seg_beh) are named
 const fs = require('fs'), path = require('path');
@@ -95,12 +96,13 @@ function TEST(){
       const b = ctx.ds.beh(sg, py) || {}, perWin = num(b.levels_completed_per_active_day) * Math.max(1, num(b.active_days_mean));
       for (let i = 0; i < 160; i++){
         const L = 1 + Math.floor(rnd() * 60), req = (R0.rows.find(r => r.lvl === L) || R0.rows[R0.rows.length - 1]).req;
-        const x0 = Math.floor(rnd() * req), lv = Math.round(perWin * (0.1 + 1.8 * rnd())), X = lv * R0.xpPer;
+        const x0 = opts.zeroStart ? 0 : Math.floor(rnd() * req), lv = Math.round(perWin * (0.1 + 1.8 * rnd())), X = lv * R0.xpPer;
         const ups = replay(R0, L, x0, X).ups * (opts.upsMult || 1);
         rows.push(['Variant A', segLabel_(sg, ctx.ds), py, L, x0, X, X, lv, ups, 1 + Math.floor(rnd() * 3), 1000, '', '', 22, 'MEASURED']);
       }
     });
-    rows.push(['Control', '40-99', 'PAYER', 1, 0, 9e9, 9e9, 9e7, 9e5, 1e6, 1000, '', '', 22, 'MEASURED']);   // the other arm: never read
+    rows.push(['Control', '40-99', 'PAYER', 1, 777, 9e9, 9e9, 9e7, 9e5, 1e6, 1000, '', '', 22, 'MEASURED']);   // the other arm: never read (its start_xp neither)
+    if (opts.noStartCol){ const ci = rows[0].indexOf('start_xp'); rows.forEach(r => r.splice(ci, 1)); }
     return { values: rows, merges: [] };
   };
   // 'Player Level' rows in data_gains: the Core rows of the resources the ladder pays, half their amount
@@ -117,8 +119,8 @@ function TEST(){
   };
   const rowsOf = (c) => { const o = {}; cells.forEach(([s, p]) => { o[s + '|' + p] = { m: measuredRow_(CAT, s, p, c.ds), n: resultRow_(CAT, s, p, c) }; }); return o; };
   // the sample as this file reads it (the anchor arm), per cell
-  const sampleOf = (sg, py) => { const v = data['data_ply_lvl'].values; return v.slice(1).filter(r => r[0] === 'Variant A' && segCanon_(r[1]) === segCanon_(sg) && r[2] === py)
-    .map(r => ({ L: r[3], x0: r[4], X: r[5], w: r[9] })); };
+  const sampleOf = (sg, py) => { const v = data['data_ply_lvl'].values, H = k => v[0].indexOf(k); return v.slice(1).filter(r => r[0] === 'Variant A' && segCanon_(r[1]) === segCanon_(sg) && r[2] === py)
+    .map(r => ({ L: r[H('start_level')], x0: H('start_xp') >= 0 ? r[H('start_xp')] : 0, X: r[H('xp_earned')], w: r[H('players')] })); };
   const meanE = (lad, list, xMult, stop) => { const E = {}; let W = 0; list.forEach(p => { const rp = replay(lad, p.L, p.x0, p.X * (xMult || 1), stop); W += p.w; for (const k in rp.rew) E[k] = (E[k] || 0) + p.w * rp.rew[k]; }); for (const k in E) E[k] /= W; return E; };
 
   // ================================================================ D: the gains model
@@ -306,6 +308,61 @@ function TEST(){
     gate('P3 a 400-level day levels up (' + kl.claims + ' times) and pays the ladder of the calendar\'s side: coins on cal_curr, none on cal_new where the workbook took them off',
          !kl.bad && kl.claims >= 2 && coinRow(long) && num(coinRow(long).row.HC) > 0 && (R2.rows.some(r => r.rew.HC) || (coinRow(longN) && num(coinRow(longN).row.HC) === 0)), kl.bad || JSON.stringify(coinRow(longN) && coinRow(longN).row).slice(0, 200));
     gate('P4 Today\'s table carries the Player level line (level, XP inside it, where the start came from)', nw.today.some(r => r[0] === 'Player level' && /^level \d+: /.test(r[4]) && /XP per completed level/.test(r[5])));
+    restore(snap);
+  }
+  // ================================================================ S: D123 - the starting XP the pull does not measure
+  {
+    const snap = snapAll();
+    const N = PLY_START_SPREAD_N, by0 = {}; R0.rows.forEach(r => { by0[r.lvl] = r; }); const last0 = R0.rows[R0.rows.length - 1];
+    const req0 = (L) => (by0[L] || (L > last0.lvl ? last0 : R0.rows[0])).req;
+    // this file's own spread: N midpoints of the level's BASE requirement, the same XP on whichever ladder is replayed
+    const meanSpread = (lad, list) => { const E = {}; let W = 0, U = 0; list.forEach(pl => { W += pl.w;
+      for (let k = 0; k < N; k++){ const rp = replay(lad, pl.L, (k + 0.5) / N * req0(pl.L), pl.X); U += pl.w / N * rp.ups; for (const r in rp.rew) E[r] = (E[r] || 0) + pl.w / N * rp.rew[r]; } });
+      for (const r in E) E[r] /= W; return { E, ups: U / W }; };
+    const dblSheet = () => { const v2 = clone(data['ply_lvl']); v2.values.forEach((r, i) => { if (i > R0.hr && r[0] !== '' && !isNaN(+r[0])) r[R0.cX] = (+r[R0.cX]) * 2; }); return v2; };
+    const dbl = { rows: R0.rows.map(r => ({ lvl: r.lvl, req: r.req * 2, rew: r.rew })), xpPer: R0.xpPer };
+    const pull = (opts, mut) => { data['data_gains'] = gainsWith(); data['data_ply_lvl'] = sampleSheet(opts); data['ply_lvl_v2'] = dblSheet(); if (mut) mut(); return fresh(); };
+    const someCells = cells.filter(([sg]) => sg !== SEG_ALL).slice(2, 8);
+    const versus = (c, want) => { let bad = '', n = 0; someCells.forEach(([sg, py]) => { const E = plyE_(sg, py), list = sampleOf(sg, py), wb = want(R0, list), wv = want(dbl, list);
+        if (!close(E.upsBase, wb.ups, 1e-9) || !close(E.upsV2, wv.ups, 1e-9)) bad = bad || `${sg} ${py} ups ${E.upsBase} / ${E.upsV2} vs ${wb.ups} / ${wv.ups}`;
+        RESOURCES.forEach(r => { n++; if (!close(num(E.base[r]), wb.E[r] || 0, 1e-9) || !close(num(E.v2[r]), wv.E[r] || 0, 1e-9)) bad = bad || `${sg} ${py} ${r}: ${E.base[r]} / ${E.v2[r]} vs ${wb.E[r]} / ${wv.E[r]}`; });
+        const m = measuredRow_(CAT, sg, py, c.ds), nw = resultRow_(CAT, sg, py, c);
+        RESOURCES.forEach(r => { if (!(num(m[r]) > 0) || !(wb.E[r] > 0)) return; const w = num(m[r]) * (wv.E[r] || 0) / wb.E[r]; if (!close(num(nw[r]), w, 1e-9)) bad = bad || `${sg} ${py} ${r} row: ${nw[r]} vs ${w}`; }); });
+      return { bad, n }; };
+    const plain = (lad, list) => { const E = meanE(lad, list); let W = 0, U = 0; list.forEach(pl => { W += pl.w; U += pl.w * replay(lad, pl.L, pl.x0, pl.X).ups; }); return { E, ups: U / W }; };
+    // S1: start_xp 0 on every row of the arm -> the spread, on both ladders (requirements doubled on the redesign), by hand
+    let c = pull({ zeroStart: true });
+    const on1 = plyStartSpread_(), k1 = versus(c, meanSpread), k1plain = versus(c, plain), note1 = plyNotes_().join(' | ');
+    gate('S1 start_xp = 0 on every row: each player is replayed from ' + N + ' evenly spaced points inside their starting level, the same XP on both ladders - ' +
+         'the replay, the level-ups and the redesign row equal this file\'s own spread (' + k1.n + ' amounts), not the replay from 0; the notes name the assumption',
+         on1 && !k1.bad && k1.n > 50 && !!k1plain.bad && /start_xp above 0 on any row/.test(note1) && /ASSUMED: each player is replayed from/.test(note1), k1.bad || note1.slice(0, 200));
+    // S2: the pull has no start_xp column at all -> the same
+    restore(snap); c = pull({ zeroStart: true, noStartCol: true });
+    const k2 = versus(c, meanSpread);
+    gate('S2 a pull with no start_xp column at all is spread the same way', plyStartSpread_() && !k2.bad, k2.bad);
+    // S3: ONE row of the arm carries a start_xp above 0 -> the pull measures it: every row is replayed from its own value
+    restore(snap); c = pull({ zeroStart: true }, () => { const v = data['data_ply_lvl'].values, h = v[0].indexOf('start_xp'); const row = v.find((r, i) => i > 0 && r[0] === 'Variant A'); row[h] = 123; });
+    const k3 = versus(c, plain), note3 = plyNotes_().join(' | ');
+    gate('S3 one row of the anchor arm with a start_xp above 0 = the pull measures it: no spread, every player from their own value (the other arm\'s rows never count), no assumption in the notes',
+         !plyStartSpread_() && !k3.bad && !/ASSUMED: each player is replayed from/.test(note3), k3.bad || note3.slice(0, 200));
+    // S4: the panel switch, and the flag: replay from 0 as pulled (D122)
+    restore(snap); c = pull({ zeroStart: true }, () => { data['ply_lvl'].values[3][0] = 'Start XP when the pull has none'; data['ply_lvl'].values[3][1] = 0; });
+    const k4 = versus(c, plain), note4 = plyNotes_().join(' | '), off4 = !plyStartSpread_();
+    restore(snap); const keepFlag = PLY_START_SPREAD; PLY_START_SPREAD = false; c = pull({ zeroStart: true });
+    const k4b = versus(c, plain); PLY_START_SPREAD = keepFlag;
+    gate('S4 "Start XP when the pull has none | 0" on the ply_lvl panel, or PLY_START_SPREAD = false: replayed from 0 as pulled, and the notes say level-ups read low',
+         off4 && !k4.bad && !k4b.bad && /Replayed from 0 as pulled/.test(note4), k4.bad || k4b.bad || note4.slice(0, 200));
+    // S5: the play-by-play's one player starts in the middle of their level, and says it is assumed
+    restore(snap); c = pull({ zeroStart: true });
+    const a5 = pbpArgs_('cal_curr', 1, '40-99', 'PAYER', 'Expected', 'p50', 32, 0, 0), st5 = pbpPlyStart_(a5, c, true);
+    const list5 = sampleOf('40-99', 'PAYER').slice().sort((x, y) => (x.L - y.L)); let acc5 = 0, W5 = 0, pick5 = null; list5.forEach(x => { W5 += x.w; });
+    for (const x of list5){ acc5 += x.w; if (acc5 >= 0.5 * W5 - 1e-9){ pick5 = x; break; } }
+    const sameLevel = list5.filter(x => x.L === pick5.L).length;
+    const one5 = plyStartOne_({ L: pick5.L, x0: 0 });
+    data['ply_lvl'].values[3][0] = 'Start XP when the pull has none'; data['ply_lvl'].values[3][1] = 0; const c5z = fresh(), st5z = pbpPlyStart_(a5, c5z, true);   // the same player from the pull's 0
+    gate('S5 play-by-play: the player starts in the MIDDLE of their starting level when the pull does not measure it (level ' + pick5.L + ': ' + req0(pick5.L) / 2 + ' XP), and Today\'s line says it is assumed',
+         st5.ok && /ASSUMED the middle of the level/.test(st5.from) && st5.from.indexOf('level ' + pick5.L + ', ' + pbpNum_(req0(pick5.L) / 2) + ' XP') >= 0 && sameLevel >= 1 &&
+         close(one5, req0(pick5.L) / 2, 1e-12) && (st5.lvl !== st5z.lvl || !close(st5.xp, st5z.xp, 1e-9)) && !/ASSUMED/.test(st5z.from), st5.from + ' || from 0: ' + st5z.from);
     restore(snap);
   }
   // ================================================================ W: D122b - the waiting state, the pull's own defects

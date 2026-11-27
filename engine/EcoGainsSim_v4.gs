@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D122b  2026-11-27';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D123  2026-11-27';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -783,6 +783,15 @@ var PLY_LVL_ON = true;
 var PLY_SHEET = 'ply_lvl', PLY_V2_SHEET = 'ply_lvl_v2';
 var PLY_DATA_SHEET = 'data_ply_lvl', PLY_TABLE_SHEET = 'data_ply_lvl_table';
 var PLY_MAX_UPS = 5000;                      // replay guard: level-ups one player can make in one replay
+// D123 (2026-11-27, user decision): the first real pull has start_xp = 0 on every row - where a player stood inside
+// their level at the start was not measured. Replayed from 0, every player loses the XP they already had: level-ups
+// read up to 48% low in the low segments. Until it is measured each player is replayed from PLY_START_SPREAD_N evenly
+// spaced points inside their starting level (the midpoints of N equal slices of that level's requirement on the BASE
+// ladder; the same XP on both sides) and the results averaged - an ASSUMPTION, named in the notes. It stands down
+// by itself as soon as one row of the pull carries a start_xp above 0. Panel label on ply_lvl
+// 'Start XP when the pull has none' + 0 (or PLY_START_SPREAD = false) replays from 0 = D122.
+var PLY_START_SPREAD = true;
+var PLY_START_SPREAD_N = 8;
 var _plyCache = {};
 function plyReset_(){ _plyCache = {}; }
 function plyHdr_(row){
@@ -829,8 +838,11 @@ function plyLadder_(sheetName){
   rows.sort(function(x, y){ return x.lvl - y.lvl; });
   var xp = plyPanel_(v, 'xp per level', hr), pastRaw = plyPanel_(v, 'levels past the table', hr);
   var pastTxt = String(pastRaw == null ? '' : pastRaw).trim().toLowerCase();
+  var startRaw = plyPanel_(v, 'start xp when the pull has none', hr);                    // D123
+  var startTxt = String(startRaw == null ? '' : startRaw).trim().toLowerCase();
   return (_plyCache[key] = { rows: rows, byLvl: byLvl, first: rows[0].lvl, last: rows[rows.length - 1].lvl,
                              xpPer: num(xp), sheet: sheetName,
+                             startZero: /^(0|zero|none|no|as pulled)$/.test(startTxt), startAuthored: startTxt !== '',
                              past: /^(stop|none|no|0|nothing)$/.test(pastTxt) ? 'stop' : 'repeat',
                              pastAuthored: pastRaw != null && pastTxt !== '' });
 }
@@ -869,13 +881,14 @@ function plyData_(){
   if (!v || v.length < 2) return (_plyCache.data = null);
   var h = plyHdr_(v[0]), need = ['segment', 'payer_flag', 'start_level', 'xp_earned', 'players'];
   for (var i = 0; i < need.length; i++) if (h[need[i]] == null) return (_plyCache.data = null);
-  var out = {}, n = 0;
+  var out = {}, n = 0, anyX0 = false;
   for (var j = 1; j < v.length; j++){
     var r = v[j] || [];
     if (r[h['segment']] == null || r[h['segment']] === '') continue;
     if (h['status'] != null && String(r[h['status']] || '').trim().toUpperCase() === 'FAKE') continue;
     var w = num(r[h['players']]);
     if (!(w > 0)) continue;
+    if (h['start_xp'] != null && num(r[h['start_xp']]) > 0) anyX0 = true;
     var X = Math.max(0, num(r[h['xp_earned']]));
     var Xlv = (h['xp_from_levels'] != null && r[h['xp_from_levels']] !== '' && r[h['xp_from_levels']] != null)
               ? Math.min(X, Math.max(0, num(r[h['xp_from_levels']]))) : X;      // no column: every XP is from levels
@@ -886,7 +899,31 @@ function plyData_(){
                      ups: (h['level_ups'] != null && r[h['level_ups']] !== '' && r[h['level_ups']] != null) ? num(r[h['level_ups']]) : null });
     cell.W += w; n++;
   }
+  _plyCache.noStart = n > 0 && !anyX0;                      // D123: no row of the pull measures the XP inside the level
   return (_plyCache.data = n ? out : null);
+}
+/** D123: true when the pull does not say where players stood inside their level (no start_xp column, or 0 / blank on
+ *  every row) AND the spread is on - then plyStartPoints_ replaces the pull's 0. */
+function plyStartSpread_(){
+  if (!PLY_START_SPREAD || !plyData_() || !_plyCache.noStart) return false;
+  var lb = plySideLadder_(true);
+  return !!lb && !lb.startZero;
+}
+/** The XP a sampled player is replayed from: the pull's own start_xp, or (D123) the midpoints of PLY_START_SPREAD_N
+ *  equal slices of their starting level's requirement on the BASE ladder. One entry = one replay, equal weights. */
+function plyStartPoints_(p){
+  if (!plyStartSpread_()) return [p.x0];
+  var row = plyRowAt_(plySideLadder_(true), p.L);
+  if (!row || !(row.req > 0)) return [p.x0];
+  var out = [], N = Math.max(1, Math.round(PLY_START_SPREAD_N));
+  for (var k = 0; k < N; k++) out.push((k + 0.5) / N * row.req);
+  return out;
+}
+/** The one starting XP of a single player (the play-by-play): the pull's, or the middle of the level under D123. */
+function plyStartOne_(p){
+  if (!plyStartSpread_()) return p.x0;
+  var row = plyRowAt_(plySideLadder_(true), p.L);
+  return (row && row.req > 0) ? row.req / 2 : p.x0;
 }
 /** The sample of a cell: its own rows, else its parent segment's (250+ -> 100-249). { list, W, own } or null. */
 function plyCell_(seg, payer){
@@ -976,10 +1013,14 @@ function plyE_(seg, payer){
   var kx = (lb.xpPer > 0 && lv.xpPer > 0) ? lv.xpPer / lb.xpPer : 1;
   var eb = zeroRow_(), ev = zeroRow_(), ub = 0, uv = 0, um = 0, wm = 0, past = 0;
   cell.list.forEach(function(p){
-    var rb = plyReplay_(lb, p.L, p.x0, p.X), rv = plyReplay_(lv, p.L, p.x0, (p.X - p.Xlv) + p.Xlv * kx), r;
-    for (r in rb.rew) if (eb[r] != null) eb[r] += p.w * rb.rew[r];
-    for (r in rv.rew) if (ev[r] != null) ev[r] += p.w * rv.rew[r];
-    ub += p.w * rb.ups; uv += p.w * rv.ups;
+    // D123: one replay per starting point (the pull's own start_xp = one point), the same points on both ladders
+    var pts = plyStartPoints_(p), ww = p.w / pts.length, r;
+    pts.forEach(function(x0){
+      var rb = plyReplay_(lb, p.L, x0, p.X), rv = plyReplay_(lv, p.L, x0, (p.X - p.Xlv) + p.Xlv * kx);
+      for (r in rb.rew) if (eb[r] != null) eb[r] += ww * rb.rew[r];
+      for (r in rv.rew) if (ev[r] != null) ev[r] += ww * rv.rew[r];
+      ub += ww * rb.ups; uv += ww * rv.ups;
+    });
     if (p.ups != null){ um += p.w * p.ups; wm += p.w; }
     if (p.L > lb.last) past += p.w;
   });
@@ -1041,6 +1082,13 @@ function plyNotes_(){
     out.push('no usable ' + PLY_DATA_SHEET + ': the row is the export carried, reward and requirement edits do not flow');
     return out;
   }
+  // D123: where the players stood inside their level at the start
+  if (_plyCache.noStart)
+    out.push(PLY_DATA_SHEET + ' has no start_xp above 0 on any row: the XP players already had inside their level is NOT measured. ' +
+             (plyStartSpread_()
+               ? 'ASSUMED: each player is replayed from ' + Math.round(PLY_START_SPREAD_N) + ' evenly spaced points inside their starting level and the ' +
+                 'results averaged (type "Start XP when the pull has none" + 0 on the ' + PLY_SHEET + ' panel to replay from 0)'
+               : 'Replayed from 0 as pulled, so level-ups read low'));
   // the replay against what was measured, and how much of the population the table covers
   var offs = [], pasts = [], miss = [];
   segMembers_(ds).concat([SEG_ALL]).forEach(function(sg){

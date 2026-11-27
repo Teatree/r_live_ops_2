@@ -549,9 +549,13 @@ function pbpPlyStart_(a, ctx, base){
   var sp = ctx.dataSpan, d0 = sp ? sp.first : 1, d1 = sp ? sp.last : windowDays_();
   var den = pDaySum_(d0, d1, wd, we), frac = (den > 0) ? pDaySum_(d0, a.day - 1, wd, we) / den : 0;
   var lb = plySideLadder_(true), kx = (!base && lb && lb.xpPer > 0) ? lad.xpPer / lb.xpPer : 1;
-  var st = plyReplay_(lad, pick.L, pick.x0, ((pick.X - pick.Xlv) + pick.Xlv * kx) * Math.max(0, frac));
+  // D123: a pull that does not measure the XP inside the starting level -> the middle of that level (the mean of the spread)
+  var x0 = (typeof plyStartOne_ === 'function') ? plyStartOne_(pick) : pick.x0;
+  var assumed = (typeof plyStartSpread_ === 'function') && plyStartSpread_();
+  var st = plyReplay_(lad, pick.L, x0, ((pick.X - pick.Xlv) + pick.Xlv * kx) * Math.max(0, frac));
   return { ok: true, lad: lad, lvl: st.lvl, xp: st.xp, xpPer: lad.xpPer,
-           from: 'the ' + a.luck + ' player of the cell by level (level ' + pick.L + ', ' + pbpNum_(pick.x0) + ' XP at the pull\'s start), ' +
+           from: 'the ' + a.luck + ' player of the cell by level (level ' + pick.L + ', ' + pbpNum_(x0) + ' XP at the pull\'s start' +
+                 (assumed ? ' - ASSUMED the middle of the level, the pull does not measure it' : '') + '), ' +
                  'plus ' + Math.round(frac * 100) + '% of the ' + pbpNum_(pick.X) + ' XP they earned in the pull for the days before today' };
 }
 /** D121: one real player-day for a Sampled run - { seq: [true|false per play], rec, shapes, weight, key } - or

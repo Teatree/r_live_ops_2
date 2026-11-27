@@ -572,6 +572,19 @@ per level or the rule past the table are not what the game ran); share of player
 **Assumptions, flagged:** `XP req` is the XP inside each level; the last row repeats past the table; row N is paid when
 level N is filled; 100 XP per completed level is the sheet's own number. Gates: `node harness/_mock_ply_lvl.js`.
 
+**While the export has no `Player Level` category (D122b).** The row is 0 on both sides; `change_summary` says so on the row's
+Model key (`waiting for data_gains`) and at the head of its notes row (`plyWaiting_`). `dataNotes_` adds defects of the pull itself
+there and in Fill all sims' pop-up: `data_gains` keys listed twice (the last row is read) and `data_gains` / `data_seg_beh`
+splitting the players into segments differently (players per cell, ratio spread over `DATA_SEG_SPREAD_TOL`).
+
+**The starting XP (D123).** A pull with `start_xp` = 0 on every row (or no such column) does not measure where players stood inside
+their level. Each sampled player is then replayed from `PLY_START_SPREAD_N` = 8 evenly spaced points inside the starting level
+(the midpoints of 8 equal slices of that level's requirement on the base ladder, the same XP on both ladders) and the results
+averaged; the play-by-play's player starts mid-level. ASSUMED, named in the notes; one measured `start_xp` switches it off; the
+panel label `Start XP when the pull has none` + `0` replays from 0. Past level 28 the model still repeats the last row (user,
+2026-11-27), which the first pull contradicts (requirement +52 per level, rewards cycling levels 4-28): the replay over-counts
+level-ups, and only a coins-only redesign is priced right.
+
 **The row on the grid sheets.** `Player Level` is appended after `Mighty Ice Cream`, which used the one blank spacer row under
 each `EcoGainsSim` / `EcoGainsSim_so_far` table. Fill all sims therefore inserts one sheet row under a table's last engine label
 when the row below it is not free (`simFillAppendSources_`, `SIMFILL_INSERT_SOURCE_ROWS`), then locates every anchor by label as

@@ -28,6 +28,20 @@ Every player has a player level (account / profile level). Completing a match-3 
 filling the level's XP requirement levels the player up and pays that level's row (coins, a booster,
 sometimes Unlimited Lives minutes). Always on: it never appears on a calendar.
 
+## Decisions on the first pull (user, 2026-11-27)
+
+| question | decision |
+|---|---|
+| `data_gains` lacks the category | the analyst re-pulls it (`PROMPT_player_level_round2.md`) |
+| the rule past level 28 | LEFT at 'the last row repeats' for now. Right for a redesign that only removes coins; wrong for a requirement change or a single-level edit |
+| the starting XP the pull does not measure | asked for; spread evenly inside the level until it lands (D123) |
+| the segment split | `data_seg_beh`'s; the three re-pulled sheets go back to it |
+
+D123: with `start_xp` 0 on every row, each sampled player is replayed from 8 evenly spaced points inside their starting level
+(midpoints of 8 slices of the BASE requirement; the same XP on both ladders); the play-by-play's player starts mid-level.
+One row with a `start_xp` above 0 switches it off. Panel label `Start XP when the pull has none` + `0` = replay from 0.
+With 'the last row repeats' still in place the replay is +37% .. +125% above the measured level-ups; the notes say so.
+
 ## Config sheets: `ply_lvl` (today) / `ply_lvl_v2` (redesign)
 
 Read by header, not by position (`plyLadder_`).
@@ -36,6 +50,7 @@ Read by header, not by position (`plyLadder_`).
 |---|---|
 | panel label `Xp per Level` + value | XP one completed match-3 level gives (100 on the sheet, **unverified**) |
 | panel label `Levels past the table` + `repeat` / `stop` | optional; what applies above the last row. Missing = `repeat`, named as ASSUMED |
+| panel label `Start XP when the pull has none` + `0` | optional (D123); `0` replays every player from 0 XP when the pull has no `start_xp`. Missing = the even spread, named as ASSUMED |
 | header `Player level` | the level the row belongs to |
 | header `XP req` | XP needed INSIDE that level (not a cumulative total) |
 | `Coins` .. `ToF_Ticket` | the reward of one level-up, the usual reward columns (`RES_MAP`) |
@@ -114,4 +129,4 @@ day's notes say what is missing.
 - Automatic grant or a chest opened later.
 - Same table in both arms; any change inside the window.
 
-Gates: `node harness/_mock_ply_lvl.js` (29, on a synthetic pull; W1-W4 = D122b).
+Gates: `node harness/_mock_ply_lvl.js` (34, on a synthetic pull; W1-W4 = D122b, S1-S5 = D123).
