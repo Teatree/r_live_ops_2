@@ -3259,6 +3259,12 @@ function logCol(name){
   // Module scope, deliberately: an eval inside a function makes the engine's `var`s function-local.
   eval(fs.readFileSync(ENGINE('SimPerSegmentFill.gs'), 'utf8'));
   eval(fs.readFileSync(ENGINE('ChangeSummary.gs'), 'utf8'));   // D85: the checker stamps it too
+  // D120 added probes for the play-by-play menu run and stamps for SimFill / KiteExplain / the play-by-play file: the real
+  // project holds them, so this harness loads them too (without them the checker truthfully said NOT IN THIS PROJECT and
+  // the gate read as a code fault - red since D120, found 2026-11-27)
+  eval(fs.readFileSync(ENGINE('SimFill.gs'), 'utf8'));
+  eval(fs.readFileSync(ENGINE('KiteExplain.gs'), 'utf8'));
+  eval(fs.readFileSync(ENGINE('EcoGainsSim_PBP.gs'), 'utf8'));
   const g = ECOGAINS_BUILD(0);
   const bad = g.slice(1).filter(r => String(r[3]) === 'NO')
                .map(r => r[0] + ' (live ' + r[1] + ', expected ' + r[2] + ')');
