@@ -421,6 +421,10 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp){
           'measured level; carried = no simulator, NEW = CURRENT; card sim = 50 seeded seasons per cell (noisy)' +
           (extras.length ? '; export only = in data_gains but not an engine row (' + extras.join(', ') + '), carried' : '') + '. A. 0 players not included.';
   var red = [];
+  // D122b: what stops a row from being priced at all, and defects of the pull itself, lead the notes (they were the
+  // last 500 of 9,000 characters: a Player Level row reading 0 had its reason on the sheet and nobody could find it)
+  if (typeof plyWaiting_ === 'function'){ var plw = plyWaiting_(); if (plw) red.push('PLAYER LEVEL READS 0: ' + plw); }
+  if (typeof dataNotes_ === 'function'){ var dtn = dataNotes_(); if (dtn.length) red.push('THE PULL: ' + dtn.join(' / ')); }
   if (standIn['Chuck Challenge'])
     red.push('CHUCK\'S CHALLENGE (user rule, D86): CURRENT = 0, NEW = what Red\'s Challenge loses on the redesign (Red\'s 4 -> 2, Chuck\'s 0 -> 2, ' +
              'same rewards). The export\'s own Chuck\'s payout (Oct 28, from the Oct 26-27 instance cal_curr draws as Bomb\'s) is counted on neither side.');
@@ -505,6 +509,8 @@ function csBlockRows_(b, per, prices, groupOf, L, standIn){
 }
 function csModelOf_(cat, bu, standIn){
   if (CATEGORY_ORDER.indexOf(cat) < 0) return 'export only';
+  // D122b: a row that reads 0 because its data has not landed says so on its own key (it read 'anchored')
+  if (typeof PLY_CAT !== 'undefined' && cat === PLY_CAT && typeof plyWaiting_ === 'function' && plyWaiting_()) return 'waiting for data_gains';
   if (standIn && standIn[cat]) return 'rule: Red\'s -> Chuck\'s';
   if (CS_COL_CATS[cat]) return 'card sim';
   if (!SOURCES[cat]) return (typeof PACK_ONLY_SPECS !== 'undefined' && PACK_ONLY_SPECS[cat]) ? 'carried + envelopes' : 'carried';

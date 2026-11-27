@@ -9,6 +9,8 @@
 //      edits, an addition the base never paid, the parent's sample, groups, notes, the daily view
 //   F  Fill all sims gives the source its row on the grid sheets (a row inserted where no blank one is left)
 //   P  the play-by-play goal
+//   W  D122b: why a row reads 0 is said where it is looked for (the Model key, the head of the notes row); the pull's own
+//      defects (data_gains rows listed twice, segments split differently in data_gains and data_seg_beh) are named
 const fs = require('fs'), path = require('path');
 if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z11');
 const CARDS = fs.readFileSync(path.join(__dirname, '_mock_cards.js'), 'utf8');
@@ -128,7 +130,7 @@ function TEST(){
     const note = plyNotes_().join(' | ');
     restore(snap);
     gate('D1 until data_gains has the Player Level category the row is 0 on both sides, with or without the players\' sample, and the notes say the rewards are still inside Core / Other',
-         zero(before) && zero(mid) && /still inside Core \/ Other/.test(note), note);
+         zero(before) && zero(mid) && /still inside (Core \/ Other|another category)/.test(note), note);
     gate('D1b Player Level is the last category, a simulated source, CORE on Sim per Segment and the change summary',
          CATEGORY_ORDER[CATEGORY_ORDER.length - 1] === CAT && SOURCES[CAT] === simPlayerLevel &&
          (typeof spsGroupOf_ !== 'function' || (spsGroupOf_().map[CAT] === 'CORE' && spsGroupOf_().unlisted.indexOf(CAT) < 0)));
@@ -277,6 +279,7 @@ function TEST(){
   {
     const snap = snapAll();
     const a = pbpArgs_('cal_new', 9, '40-99', 'PAYER', 'Sampled', 'p50', 32, 0, 0);
+    delete data['data_ply_lvl'];                            // the rule, whatever the dump carries: no sample -> a blank block
     let c = fresh(); const d0 = pbpDay_(a, { album: false });
     gate('P1 without the players\' sample the Player level block is blank and the day\'s notes say what is missing', !d0.goalsRun['Player Level'] && d0.notes.some(n => /Player level not shown: no data_ply_lvl rows/.test(n)), d0.notes.join(' | '));
     c = withPull();
@@ -305,8 +308,74 @@ function TEST(){
     gate('P4 Today\'s table carries the Player level line (level, XP inside it, where the start came from)', nw.today.some(r => r[0] === 'Player level' && /^level \d+: /.test(r[4]) && /XP per completed level/.test(r[5])));
     restore(snap);
   }
+  // ================================================================ W: D122b - the waiting state, the pull's own defects
+  {
+    const snap = snapAll(), snapES = data['export_scale'] ? JSON.stringify(data['export_scale']) : null, snapSB = JSON.stringify(data['data_seg_beh']);
+    const back = () => { if (snapES == null) delete data['export_scale']; else data['export_scale'] = JSON.parse(snapES); data['data_seg_beh'] = JSON.parse(snapSB); return restore(snap); };
+    const head4 = (c) => { const L = csLayout_(); return String(csHeadRows_(L, c, windowDays_(), [], SpreadsheetApp.getActiveSpreadsheet(), csPopulation_(c), {}, null)[3][0]); };
+    // the by-source feed as export_scale pools it: with and without a 'Player Level' source row
+    const esWith = (on) => {
+      const es = snapES ? JSON.parse(snapES) : { values: [['EXPORT SCALE'], ['export days', '1..2'], [''], ['source', 'resource', 'recipients', 'd1', 'd2'], ['Core', 'HC', 10, 5, 5]], merges: [] };
+      const v = es.values, hr = v.findIndex(r => (r || []).indexOf('source') >= 0 && (r || []).indexOf('resource') >= 0), cS = v[hr].indexOf('source');
+      es.values = v.filter((r, i) => i <= hr || r[cS] !== CAT);
+      if (on){ const tpl = es.values[hr + 1].slice(); tpl[cS] = CAT; es.values.splice(hr + 1, 0, tpl); }
+      data['export_scale'] = es;
+    };
+    const noCat = () => { data['data_gains'] = JSON.parse(SNAP0['data_gains']); const g = data['data_gains'].values, ci = g[0].indexOf('category'); data['data_gains'].values = g.filter((r, i) => i === 0 || r[ci] !== CAT); };
+    // W1: no category in data_gains. The feed silent -> the old sentence; the feed carrying the source -> it names the two sheets
+    noCat(); esWith(false); let c = fresh();
+    const w0 = plyWaiting_(), m0 = csModelOf_(CAT, 0, {}), h0 = head4(c);
+    esWith(true); c = fresh();
+    const w1 = plyWaiting_(), m1 = csModelOf_(CAT, 0, {}), h1 = head4(c), n1 = plyNotes_().join(' | ');
+    gate('W1 data_gains without the category: the row\'s Model key reads "waiting for data_gains" and the notes row STARTS with the reason; ' +
+         'when the by-source feed already has the source the sentence says data_gains was not re-categorised',
+         /no "Player Level" category yet/.test(w0) && !/data_econ_daily_by_source has/.test(w0) && m0 === 'waiting for data_gains' && h0.indexOf('PLAYER LEVEL READS 0: ') === 0 &&
+         /^data_econ_daily_by_source has the "Player Level" source but data_gains has NO/.test(w1) && m1 === 'waiting for data_gains' && h1.indexOf('PLAYER LEVEL READS 0: data_econ_daily_by_source') === 0 &&
+         n1.indexOf(w1) >= 0, [w0, m0, h0.slice(0, 80), w1.slice(0, 80), m1].join(' || '));
+    // W2: once data_gains carries the category nothing is "waiting": no leading note, the usual Model key, and another source never reads it
+    back(); esWith(true); c = withPull();
+    const w2 = plyWaiting_(), m2 = csModelOf_(CAT, 0, {}), h2 = head4(c);
+    gate('W2 with the category in data_gains the row is priced: no waiting sentence, Model "anchored", no leading note; another source\'s key never says waiting',
+         w2 === '' && m2 === 'anchored' && h2.indexOf('PLAYER LEVEL READS 0') < 0 && csModelOf_('Kite Festival', 0, {}) === 'anchored', [w2, m2, h2.slice(0, 60)].join(' || '));
+    back(); c = fresh();
+    // W3: data_gains rows listed twice - counted, the LAST one read, named first on the notes row and by dataNotes_
+    const n0 = c.ds.gainsDupes.n;
+    let dup = null;
+    { const g = data['data_gains'].values, h = {}; g[0].forEach((x, i) => { h[x] = i; });
+      const arm = (typeof ANCHOR_ARM !== 'undefined' && h['ab_variant'] != null) ? ANCHOR_ARM : null, seen = {};
+      const pick = g.slice(1).filter(r => { const k = [r[h['engagement_segment']], r[h['payer_flag']], r[h['category']], r[h['resource']]].join('|');
+        const ok = (!arm || r[h['ab_variant']] === arm) && num(r[h['amount_per_earner']]) > 0 && !seen[k] && !(c.ds.ignore && c.ds.ignore[r[h['category']]]); seen[k] = 1; return ok; }).slice(-7);
+      dup = { seg: pick[0][h['engagement_segment']], pay: pick[0][h['payer_flag']], cat: pick[0][h['category']], res: pick[0][h['resource']], want: num(pick[0][h['amount_per_earner']]) * 3 + 1 };
+      pick.forEach(r => { const n = r.slice(); n[h['amount_per_earner']] = num(r[h['amount_per_earner']]) * 3 + 1; g.push(n); }); }
+    c = fresh();
+    const dn = dataNotes_().join(' | '), rawRead = (() => { const f = c.ds.scaleFn; c.ds.scaleFn = null; const x = c.ds.gains(dup.seg, dup.pay, dup.cat, dup.res); c.ds.scaleFn = f; return x; })();
+    gate('W3 seven data_gains rows pasted a second time under the pull: counted (' + n0 + ' -> ' + c.ds.gainsDupes.n + '), named by dataNotes_ and on the notes row, and the LAST row is the one read',
+         c.ds.gainsDupes.n === n0 + 7 && /data_gains has \d+ rows whose \(segment, payer, category, resource\) was already listed/.test(dn) &&
+         head4(c).indexOf('THE PULL: ') >= 0 && close(rawRead, dup.want, 1e-12), dn.slice(0, 200) + ' read ' + rawRead + ' want ' + dup.want);
+    back(); c = fresh();
+    // W4: the segment split. data_seg_beh's player counts set to data_gains' own (one population, one split) -> no note; the same
+    // head-count moved between two cells -> 'SAME PLAYERS INTO DIFFERENT SEGMENTS'; every cell x1.4 -> another population, uniform: no note
+    const segNote = () => dataNotes_().filter(t => /PER SEGMENT|DIFFERENT SEGMENTS/.test(t)).join(' | ');
+    const gp = {}; segMembers_(c.ds).forEach(sg => ['NONPAYER', 'PAYER'].forEach(py => { gp[sg + '|' + py] = c.ds.gainsPlayers(sg, py); }));
+    const setBeh = (f) => { data['data_seg_beh'] = JSON.parse(snapSB); const b = data['data_seg_beh'].values, h = {}; b[0].forEach((x, i) => { h[String(x).trim()] = i; });
+      const arm = (typeof ANCHOR_ARM !== 'undefined' && h['ab_variant'] != null) ? ANCHOR_ARM : null, col = h['players_in_cell'] != null ? h['players_in_cell'] : h['unique_players'];
+      b.slice(1).forEach(r => { if (!r[h['segment']] || (arm && r[h['ab_variant']] !== arm)) return; const sg = segCanon_(r[h['segment']]), g = gp[sg + '|' + r[h['payer_flag']]]; if (g > 0) r[col] = f(g, sg, r[h['payer_flag']]); }); };
+    const big = segMembers_(c.ds).filter(sg => gp[sg + '|NONPAYER'] >= 400);
+    if (big.length < 2){ say('     (W4 skipped: this data_gains carries no players_in_cell)'); }
+    else {
+      setBeh(g => g); c = fresh(); const a0 = segNote();
+      const A = big[0], B = big[1], move = Math.round(0.3 * Math.min(gp[A + '|NONPAYER'], gp[B + '|NONPAYER']));
+      setBeh((g, sg, py) => (py !== 'NONPAYER') ? g : (sg === A ? g + move : (sg === B ? g - move : g))); c = fresh(); const a1 = segNote();
+      setBeh(g => g * 1.4); c = fresh(); const a2 = segNote();
+      setBeh((g, sg) => (sg === A) ? g * 2 : g * 1.4); c = fresh(); const a3 = segNote();
+      gate('W4 data_gains against data_seg_beh, players per cell: equal -> silent; ' + move + ' players moved between two cells (same total) -> "the same players into different segments"; ' +
+           'every cell x1.4 -> silent (another population, split alike); one cell x2 on top -> "count different players per segment"',
+           a0 === '' && /PUT THE SAME PLAYERS INTO DIFFERENT SEGMENTS/.test(a1) && a2 === '' && /COUNT DIFFERENT PLAYERS PER SEGMENT/.test(a3), [a0, a1, a2, a3].map(x => x.slice(0, 70)).join(' || '));
+    }
+    back();
+  }
   restore(SNAP0);
   say(`\n${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 }
-eval(PRELUDE + '\n' + ENG('EcoGainsSim_PBP.gs') + '\n' + ENG('SimPerSegmentFill.gs') + '\n' + ENG('SimFill.gs') + '\n(' + TEST.toString() + ')();\n');
+eval(PRELUDE + '\n' + ENG('EcoGainsSim_PBP.gs') + '\n' + ENG('SimPerSegmentFill.gs') + '\n' + ENG('SimFill.gs') + '\n' + ENG('ChangeSummary.gs') + '\n(' + TEST.toString() + ')();\n');

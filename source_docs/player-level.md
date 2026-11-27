@@ -1,7 +1,26 @@
 # Player Level (level-up rewards) — D122, 2026-11-26
 
-**Status: wired, waiting for data.** The row is 0 on both sides until `data_gains` carries the
-`Player Level` category (request: `PROMPT_player_level.md`).
+**Status (2026-11-27): still 0.** `LiveOpsCal_INITIATIVE (5)` brought `data_ply_lvl`, `data_ply_lvl_table` and the
+`Player Level` source in `data_econ_daily_by_source`, but `data_gains` was NOT re-categorised, and the row waits for
+that sheet (`plyExportOn_`). The row's Model key says `waiting for data_gains`; the notes row starts with the reason.
+
+## What the first pull says (D122b, `node harness/_probe_ply_lvl.js`)
+
+| reading (D122) | the data |
+|---|---|
+| `XP req` is the XP inside each level | confirmed: median XP between two level-ups = the level's requirement, minus carry-over |
+| 100 XP per completed level, all XP from levels | confirmed: `xp_from_levels` = `xp_earned` = 100 x `levels_completed` on every row |
+| past level 28 the last row repeats | **WRONG.** The requirement keeps growing 52 per level (3,334 + 52 x (L - 28), to ~15,100 at level 256, then ~4,000 flat); the rewards repeat levels 4-28 in a 25-level cycle (265 of 276 levels checked). 28-94% of a cell's players START past level 28 |
+| row N is paid when level N is filled | consistent (level 1 pays 20 coins + Chuck; XP between matches row N) |
+| the sheet is the game's table | one difference: level 9 (and every repeat of it) pays **Bomb** + Slingshot, the sheet says Chuck + Slingshot. The table's per-grant booster / Unlimited Lives means are 4-8% under the sheet's amounts, and its totals 4-8% under `data_gains`' `Core` totals (coins match to the unit) |
+
+- `start_xp` is 0 on every row: where a player stood inside their level at the start is not measured.
+- Replayed vs measured level-ups per player, Variant A: `repeat` (the engine today) +18% .. +100%; the cycle rule from 0 XP
+  0% .. -48%; the cycle rule from half a level within 8% in every cell.
+- Where the rewards were: all of `Core` bar SPT. The by-source feed's `Player Level` equals `data_gains`' `Core` rows cell for
+  cell (8 resources), and the table's level-ups x coins = `Core` coins of both arms to the unit.
+- The same pull re-assigned the segments (`data_gains`, the by-source feed and `data_ply_lvl` against `data_seg_beh`) and left
+  the previous paste's tail under `data_gains` (82 rows) and the by-source sheet (880): `dataNotes_` names both.
 
 ## What it is
 
@@ -95,4 +114,4 @@ day's notes say what is missing.
 - Automatic grant or a chest opened later.
 - Same table in both arms; any change inside the window.
 
-Gates: `node harness/_mock_ply_lvl.js` (25, on a synthetic pull).
+Gates: `node harness/_mock_ply_lvl.js` (29, on a synthetic pull; W1-W4 = D122b).

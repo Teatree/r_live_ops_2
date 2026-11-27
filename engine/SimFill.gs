@@ -963,6 +963,9 @@ function fillAllSims(){
   if (notes.length) lines.push('', 'Not located:', '   ' + notes.join('\n   '));
   if (spsLine) lines.push('', spsLine);
   if (pbpLine) lines.push('', pbpLine);
+  // D122b: defects of the pull itself (duplicate data_gains rows, segments split differently in two sheets)
+  if (typeof dataNotes_ === 'function'){ var dtn = dataNotes_();
+    if (dtn.length) lines.push('', 'THE PULL - fix these first, they move numbers with no config edit:', '   ' + dtn.join('\n   ')); }
   // D106: the Night Sky ladder audit (Cum Streak Req as typed vs Streak Req) and rounds priced past the data
   if (typeof nsNotes_ === 'function'){ var nsn = nsNotes_();
     if (nsn.length) lines.push('', 'NIGHT SKY - read these before trusting the Night Sky rows:', '   ' + nsn.join('\n   ')); }

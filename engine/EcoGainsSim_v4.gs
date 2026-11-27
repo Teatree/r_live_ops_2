@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D122  2026-11-26';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D122b  2026-11-27';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -911,6 +911,61 @@ function plyExportOn_(ds){
   } catch (e){ any = false; }
   return (_plyCache.exp = any);
 }
+/** D122b: true when the by-source feed (as pooled on export_scale) carries the Player Level source. */
+function plyFeedHasSource_(){
+  try { var tab = exportScaleTab_(); return !!(tab && tab.src && tab.src[PLY_CAT]); } catch (e){ return false; }
+}
+/** D122b: why the Player Level row reads 0 on both sides, in one sentence - or '' when it is priced.
+ *  The change summary puts it FIRST on its notes row and on the row's Model key; Fill all sims' pop-up carries it. */
+function plyWaiting_(ds){
+  if (!PLY_LVL_ON) return '';
+  try { if (!ds) ds = Context.get().ds; } catch (e){ return ''; }
+  if (!plySideLadder_(true) || plyExportOn_(ds)) return '';
+  return plyFeedHasSource_()
+    ? 'data_econ_daily_by_source has the "' + PLY_CAT + '" source but data_gains has NO "' + PLY_CAT + '" category - data_gains was not ' +
+      're-categorised (its level-up rewards are still inside another category, most likely Core). Give data_gains the same category branch ' +
+      'as the by-source feed; until then this row is 0 on both sides and no edit of ' + PLY_V2_SHEET + ' shows anywhere'
+    : 'data_gains has no "' + PLY_CAT + '" category yet: the level-up rewards are still inside Core / Other, so this row is 0 on both ' +
+      'sides and NO edit of ' + PLY_V2_SHEET + ' shows anywhere (PROMPT_player_level.md)';
+}
+/** D122b: defects of the pull itself that move numbers without any config edit - for change_summary row 4 (first) and
+ *  Fill all sims' pop-up. (1) data_gains keys met twice: the last row wins, which after a shorter pull pasted over a longer
+ *  one is the OLD pull's tail. (2) data_gains and data_seg_beh splitting the same players into segments differently: the
+ *  cells' player counts differ by a factor that is not the same in every cell (max / min over DATA_SEG_SPREAD_TOL), so a
+ *  segment's measured gains and its behaviour rows describe different players. Reported, never corrected. */
+var DATA_SEG_SPREAD_TOL = 1.25;
+function dataNotes_(){
+  var out = [], ds;
+  try { ds = Context.get().ds; } catch (e){ return out; }
+  try {
+    if (ds.gainsDupes && ds.gainsDupes.n > 0)
+      out.push('data_gains has ' + ds.gainsDupes.n + ' rows whose (segment, payer, category, resource) was already listed above them (first: ' +
+               ds.gainsDupes.example + '). The LAST row is the one read - if a shorter pull was pasted over a longer one, those are the OLD ' +
+               "pull's rows left under it: delete every row below the new pull's last row");
+    var ratios = [], txt = [], sumG = 0, sumB = 0;
+    segMembers_(ds).forEach(function(sg){
+      ['NONPAYER', 'PAYER'].forEach(function(p){
+        var g = ds.gainsPlayers(sg, p), b = ds.behPlayers(sg, p);
+        if (g > 0 && b > 0){ sumG += g; sumB += b; }
+        if (g >= 100 && b >= 100){ ratios.push(g / b); txt.push(segLabel_(sg, ds) + ' ' + p + ' ' + Math.round(b) + ' -> ' + Math.round(g)); }
+      });
+    });
+    if (ratios.length >= 4){
+      var mx = Math.max.apply(null, ratios), mn = Math.min.apply(null, ratios);
+      if (mn > 0 && mx / mn > DATA_SEG_SPREAD_TOL){
+        // the same head-count overall = the same players put into other segments; another head-count = another population
+        var sameTotal = sumB > 0 && Math.abs(sumG / sumB - 1) <= 0.03;
+        out.push((sameTotal
+                   ? 'data_gains AND data_seg_beh PUT THE SAME PLAYERS INTO DIFFERENT SEGMENTS (' + Math.round(sumB) + ' vs ' + Math.round(sumG) + ' players overall, but per cell'
+                   : 'data_gains AND data_seg_beh COUNT DIFFERENT PLAYERS PER SEGMENT (' + Math.round(sumB) + ' vs ' + Math.round(sumG) + ' players overall; per cell') +
+                 ', data_seg_beh -> data_gains: ' + txt.join(', ') + "): a segment's measured gains and its behaviour rows (activity, and with it " +
+                 'every event reach) describe different players, so its rows are off' + (sameTotal ? ' - the ALL segment is not' : '') +
+                 '. Pull both on ONE segment rule and ONE population');
+      }
+    }
+  } catch (e){}
+  return out;
+}
 /** The replay of a cell on both ladders, per player over the pull's span:
  *  { base, v2 (resource rows), upsBase, upsV2, upsMeasured | null, players, rows, pastShare, own } or null. */
 function plyE_(seg, payer){
@@ -979,8 +1034,7 @@ function plyNotes_(){
            (lb.pastAuthored ? '' : ' (ASSUMED - type "Levels past the table" + repeat / stop on the panel to set it)') +
            (lv === lb ? '; no ' + PLY_V2_SHEET + ': the redesign reads ' + PLY_SHEET : (same ? '; ' + PLY_V2_SHEET + ' is identical' : '')));
   if (!plyExportOn_(ds)){
-    out.push('data_gains has no "' + PLY_CAT + '" category yet: the level-up rewards are still inside Core / Other, so this row is 0 on both ' +
-             'sides and NO edit of ' + PLY_V2_SHEET + ' shows anywhere (PROMPT_player_level.md)');
+    out.push(plyWaiting_(ds));
     return out;
   }
   if (!plyData_()){
@@ -7898,11 +7952,15 @@ var DataStore = (function(){
     // D94: every map is keyed by the CANONICAL segment (segCanon_), so '100+' in one pull and
     // '100-249' in another are the same key, and data_gains' 'F. 100-249' needs no table.
     var gh = headerIndex_(gainsVals[0] || []), gMap = {}, gEarn = {}, gPlayers = {};
+    // D122b: a key met twice. The LAST row is the one read (as always); a shorter pull pasted over a
+    // longer one leaves the old pull's tail under it, and those rows then silently win (dataNotes_).
+    var gDup = { n: 0, example: '' };
     for (var i = 1; i < gainsVals.length; i++){ var r = gainsVals[i];
       if (!r[gh['engagement_segment']]) continue;
       var gs = segCanon_(r[gh['engagement_segment']]);
-      gMap[[gs, r[gh['payer_flag']], r[gh['category']], r[gh['resource']]].join('|')]
-        = num(r[gh['amount_per_earner']]);
+      var gk = [gs, r[gh['payer_flag']], r[gh['category']], r[gh['resource']]].join('|');
+      if (gMap[gk] !== undefined){ gDup.n++; if (!gDup.example) gDup.example = gk.split('|').join(' / '); }
+      gMap[gk] = num(r[gh['amount_per_earner']]);
       // the pull's own population behind each amount (D88 / D94): earners of the resource, players of the cell
       if (gh['resource_earners'] != null) gEarn[[gs, r[gh['payer_flag']], r[gh['resource']]].join('|')] = num(r[gh['resource_earners']]);
       if (gh['players_in_cell'] != null) gPlayers[[gs, r[gh['payer_flag']]].join('|')] = num(r[gh['players_in_cell']]); }
@@ -7960,6 +8018,11 @@ var DataStore = (function(){
       span: dataSpanOf_(gainsVals),
       // D114: NEW sources the current calendar does not run - their export rows are not read (newSrcIgnore_)
       ignore: {},
+      // D122b: data_gains keys met more than once ({n, example}); the cell's players per sheet (dataNotes_)
+      gainsDupes: gDup,
+      gainsPlayers: function(seg, payer){ return num(gPlayers[[segCanon_(seg), payer].join('|')]); },
+      behPlayers: function(seg, payer){ var b = bMap[[segCanon_(seg), payer].join('|')] || {};
+        return num(b.players_in_cell) > 0 ? num(b.players_in_cell) : num(b.unique_players); },
       gains: function(seg, payer, cat, res){
         if (this.ignore && this.ignore[cat]) return 0;
         var cs = segCanon_(seg);
