@@ -2290,7 +2290,7 @@ derived view to drift from its parent, and it keeps working when either side cha
 > | Goal | Number | Progress inside the goal | Source of the state |
 > |---|---|---|---|
 > | Saga | node in the cycle | levels into the node | absolute level, `c_saga` / `c_saga_v2` nodes |
-> | Season Pass | tier being climbed | SPT inside the tier | points at session start + SPT earned today on `SP` / `SP_v2` |
+> | Season Pass | tier being climbed | SPT inside the tier | points at session start + SPT earned today on `SP` / `SP_v2`. Points at session start = the cell's SPT per active day x the days a player of the SEGMENT played before today (D124: Sampled = drawn with Seed off `data_seg_beh`'s active-day curve, Expected = the expected days; never the album block's player) |
 > | Album | set being completed | cards owned of the set closest to done | the card core's state (`resume.state()`) |
 > | Night Sky | round | wins since the last checkpoint | the checkpoint replay of the trace on the day's ladder |
 > | River Rush | round | wins in a row | `rrPbp_` (`s0` / `state[n]` / `e1`) |

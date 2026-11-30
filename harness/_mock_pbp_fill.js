@@ -228,13 +228,61 @@ function TEST(){
     gate('S1 after every play the Season Pass tier is the tier of (points at session start + SPT earned today) on the side\'s track', ok && sp.tier > sp.tier0, det || `tier ${sp && sp.tier0} -> ${sp && sp.tier}`);
     gate('S2 every tier crossed today is claimed once (' + free + ' free), a payer also claims the paid track (' + paid + ')', free === sp.tier - sp.tier0 && paid > 0 && paid <= free);
     const dN = fill().day;
-    gate('S3 a non-payer claims no paid tier', !dN.rows.some(r => /Season Pass \(Paid\)/.test(r.text)) && dN.rows.some(r => /Season Pass \(Free\)/.test(r.text)));
+    // a rule, not this seed's day: a day on which the non-payer crosses a tier is looked for (D124 changed which days the default player has behind them)
+    let dNp = null; for (let sd = 1; sd <= 40 && !dNp; sd++){ const dd = pbpDay_(pbpArgs_('cal_new', 9, '40-99', 'NONPAYER', 'Sampled', 'p50', sd, 0, 0), { album: false }); if (dd.sp && dd.sp.tier > dd.sp.tier0) dNp = dd; }
+    gate('S3 a non-payer claims no paid tier (the default day and a day on which a free tier is crossed)', !dN.rows.some(r => /Season Pass \(Paid\)/.test(r.text)) &&
+         !!dNp && !dNp.rows.some(r => /Season Pass \(Paid\)/.test(r.text)) && dNp.rows.filter(r => /^Season Pass \(Free\) tier \d+ reached/.test(r.text)).length === dNp.sp.tier - dNp.sp.tier0,
+         dNp ? `tier ${dNp.sp.tier0} -> ${dNp.sp.tier}` : 'no seed of 40 crosses a tier');
     const coreWins = dN.sim.wins, coreRow = dN.summary.filter(s => s.cat === 'Core')[0];
     gate('S4 Core SPT is paid on each win: wins x the difficulty-mix SPT, and row E only reports it', coreRow && Math.abs(num(coreRow.row.SPT) - coreWins * dN.sim.eSPT) < 1e-6 &&
          dN.rows.some(r => /^Core \d+ level completions .* already paid on the wins above$/.test(r.text)));
-    gate('S5 points at session start = SPT per active day x the days this player played before today (the card-sim season)',
-         Math.abs(dN.sp.start - dN.sp.perDay * dN.sp.before) < 1e-6 && dN.sp.own === true && dN.sp.perDay > 0 &&
-         dN.sp.before === dN.album.res.resume.state().playedBefore, `start ${dN.sp.start} perDay ${dN.sp.perDay} before ${dN.sp.before}`);
+    // D124: the days behind the Season Pass points are a SEGMENT player's, never the album block's player
+    {
+      const SEG = '20-39', PY = 'PAYER', ctxS = Context.get(), b = ctxS.ds.beh(SEG, PY), wd = num(b.weekday_active_rate), we = num(b.weekend_active_rate);
+      const dayOf = (day, seed, mode, album) => pbpDay_(pbpArgs_('cal_curr', day, SEG, PY, mode || 'Sampled', 'p50', seed, 0, 0), { album: !!album });
+      const one = dayOf(20, 3, 'Sampled', true), oneNo = dayOf(20, 3, 'Sampled', false), albDays = one.album.res.resume.state().playedBefore;
+      gate('S5 points at session start = SPT per active day x the days a player of the SEGMENT played before today: a whole number of days below the day, ' +
+           'the same with the album on or off, and Today\'s line says where the days come from',
+           one.sp && Math.abs(one.sp.start - one.sp.perDay * one.sp.before) < 1e-6 && one.sp.perDay > 0 && one.sp.daysFrom === 'segment' &&
+           one.sp.before === Math.round(one.sp.before) && one.sp.before <= 19 && oneNo.sp.before === one.sp.before && oneNo.sp.start === one.sp.start &&
+           one.today.some(r => r[0] === 'Season Pass' && /a player of the segment, drawn with Seed from data_seg_beh/.test(r[5])),
+           `start ${one.sp && one.sp.start} before ${one.sp && one.sp.before} (album player ${albDays}) / album off ${oneNo.sp && oneNo.sp.before}`);
+      // the same Seed is the same player on every day: the days only grow, by at most one a day, from 0 on day 1
+      let mono = true, prev = null, seq = [];
+      for (let d = 1; d <= windowDays_(); d++){ const x = dayOf(d, 11).sp.before; seq.push(x); if (prev != null && (x < prev || x > prev + 1)) mono = false; prev = x; }
+      gate('S6 one Seed = one player across the days: 0 days before day 1, never fewer on a later day, at most one more per day', mono && seq[0] === 0 && seq[seq.length - 1] > 0, seq.join(' '));
+      // the cohort the Seeds draw is the SEGMENT: mean days = the segment's expected days, with the percentile spread - not the album players'
+      const N = 300, D = windowDays_(), got = []; for (let sd = 1; sd <= N; sd++) got.push(dayOf(D, 1000 + sd).sp.before);
+      const mean = got.reduce((x, y) => x + y, 0) / N, exp = pDaySum_(1, D - 1, wd, we), srt = got.slice().sort((x, y) => x - y);
+      const q25 = srt[Math.floor(0.25 * N)], q75 = srt[Math.floor(0.75 * N)];
+      // the spread the segment's own percentiles ask for (p75 - p25 of active days, on this many days); one Binomial on the average rates is ~4 days wide
+      const wantIqr = (num(b.active_days_p75) > 0 && typeof attDataDays_ === 'function') ? (num(b.active_days_p75) - num(b.active_days_p25)) * (D - 1) / attDataDays_() : null;
+      const cb = (typeof cardBeh_ === 'function') ? cardBeh_(SEG, PY, ctxS) : null, albExp = cb ? pDaySum_(1, D - 1, num(cb.row.weekday_active_rate), num(cb.row.weekend_active_rate)) : null;
+      gate('S7 over ' + N + ' Seeds the days played before day ' + D + ' average the SEGMENT\'s expected days (' + exp.toFixed(1) + '; the album block\'s player: ' + (albExp == null ? 'n/a' : albExp.toFixed(1)) +
+           ') and spread like its active-day percentiles',
+           Math.abs(mean / exp - 1) < 0.10 && (wantIqr == null || q75 - q25 >= 0.6 * wantIqr) && (albExp == null || Math.abs(albExp - exp) < 1 || Math.abs(mean - exp) < Math.abs(mean - albExp)),
+           `mean ${mean.toFixed(2)} expected ${exp.toFixed(2)} p25 ${q25} p75 ${q75} wanted spread ${wantIqr}`);
+      // Expected mode: the segment's expected days, album on or off
+      const e1 = dayOf(20, 3, 'Expected', true), e0 = dayOf(20, 3, 'Expected', false);
+      gate('S8 Expected mode: the segment\'s expected days (the sum of the daily activity rates), with the album on or off',
+           Math.abs(e1.sp.before - pDaySum_(1, 19, wd, we)) < 1e-9 && e0.sp.before === e1.sp.before && e1.sp.daysFrom === 'expected', `${e1.sp.before} vs ${pDaySum_(1, 19, wd, we)}`);
+      // the album players' sheet moves the album block only: with their activity doubled or the sheet gone the Season Pass start is the same
+      const keepCB = data['data_col_beh'] ? JSON.stringify(data['data_col_beh']) : null, ref = dayOf(20, 3, 'Sampled', true).sp.start;
+      let moved = null, gone = null;
+      if (keepCB){
+        const v = data['data_col_beh'].values, h = v[0].map(x => String(x).trim()); v.slice(1).forEach(r => { ['weekday_active_rate', 'weekend_active_rate'].forEach(k => { const i = h.indexOf(k); if (i >= 0 && +r[i] > 0) r[i] = Math.min(1, +r[i] * 0.3); }); });
+        _sheetValsCache = {}; Context.reset(); if (typeof PBPData !== 'undefined') PBPData.reset(); moved = dayOf(20, 3, 'Sampled', true).sp.start;
+        delete data['data_col_beh']; _sheetValsCache = {}; Context.reset(); if (typeof PBPData !== 'undefined') PBPData.reset(); gone = dayOf(20, 3, 'Sampled', true).sp.start;
+        data['data_col_beh'] = JSON.parse(keepCB); _sheetValsCache = {}; Context.reset(); if (typeof PBPData !== 'undefined') PBPData.reset();
+      }
+      gate('S9 the album players\' sheet (data_col_beh) does not reach the Season Pass: its activity cut to 30%, or the sheet removed, leaves the points at session start unchanged',
+           !keepCB || (moved === ref && gone === ref), `${ref} / ${moved} / ${gone}`);
+      if (!keepCB) say('     (S9: this dump has no data_col_beh - nothing to mutate)');
+      // the flag: off = the album block's player, as before D124
+      const keepF = PBP_SP_SEGMENT_DAYS; PBP_SP_SEGMENT_DAYS = false; const off = dayOf(20, 3, 'Sampled', true); PBP_SP_SEGMENT_DAYS = keepF;
+      gate('S10 PBP_SP_SEGMENT_DAYS = false: the days are the album block\'s player again (D120)', off.sp.before === off.album.res.resume.state().playedBefore && off.sp.daysFrom === 'album' && off.sp.own === true,
+           `${off.sp.before} vs ${off.album.res.resume.state().playedBefore}`);
+    }
   }
 
   // ================================================================ N: Night Sky (the checkpoint replay)

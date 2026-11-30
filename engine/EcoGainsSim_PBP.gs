@@ -80,7 +80,8 @@
  *  11. SEASON PASS (sheet view): points at session start = the cell's SPT per active day (the
  *      engine's window total / expected active days, measured side on cal_curr) x the days this
  *      player played before today; every tier crossed during the day pays its FREE reward, and the
- *      PAID one for payers.
+ *      PAID one for payers. D124: 'this player' is a player of the SEGMENT (pbpSegDaysBefore_),
+ *      never the album player whose season the album block replays.
  *  12. River Rush (RiverRush.gs): Sampled = the trace climbs the ladder, claims on the plays;
  *      Expected = the luck participant's own measured runs of the day, claims at day end.
  *  13. PLAYER LEVEL (D122): the player starts the pull at the Luck percentile of the cell's players by level
@@ -89,7 +90,7 @@
  *      filling the level's requirement on ply_lvl (cal_curr) / ply_lvl_v2 (cal_new) pays its row on that play.
  ************************************************************************************************/
 
-var PBP_BUILD = 'EcoGainsSim_PBP.gs  D122 2026-11-26';
+var PBP_BUILD = 'EcoGainsSim_PBP.gs  D124 2026-11-30';
 var PBP_SHEET = 'EcoGainsSim_PlybyPly';
 var PBP_FF_JOIN_UL = 60;   // min Unlimited Lives on opt-in (Flock Flurry design PDF)
 var PBP_HH_TOKENS_PER_WIN = 1.5;  // HH config 1/2/3 by difficulty, level mix ~1.5 (note 3)
@@ -182,7 +183,7 @@ var PBP_NOTES = [
   '5. LEADERBOARDS show the projected FINAL place (Luck percentile of the measured places; Sampled adds a +/-0.25 quantile jitter) out of the board size on the config sheet. The model has no opponents during the day, so the place does not move between rows. Rewards land on row E of the instance\'s last day.',
   '6. NIGHT SKY: a cleared round is a checkpoint. A lost level drops the bar to the start of the round being worked on, never further. Sampled: a round pays on the play that clears it. Expected: the rounds at least half of the cell\'s player-days clear pay at day end, and the bar follows the representative trace.',
   '7. RIVER RUSH: a round needs its wins in a row. Sampled: the trace climbs the ladder. Expected: the Luck participant\'s own measured runs of the day, paid at day end; the bar then shows the start of the day on every play and the end of the day on row E.',
-  '8. SEASON PASS: points at session start = the cell\'s SPT per active day x the days this player played before today. Every tier crossed today pays its free reward (and the paid one for payers). Core level completions pay the difficulty-mix SPT on each win; SPT x2 minutes are cashed at day end, capped at the day\'s wins.',
+  '8. SEASON PASS: points at session start = the cell\'s SPT per active day x the days a player of this SEGMENT played before today (Sampled: one player drawn with Seed from data_seg_beh\'s active-day spread; Expected: the segment\'s average days). It is not the album player of the album block, who plays about twice as many days. Every tier crossed today pays its free reward (and the paid one for payers). Core level completions pay the difficulty-mix SPT on each win; SPT x2 minutes are cashed at day end, capped at the day\'s wins.',
   '9. ALBUM: the same player\'s card-sim season (same segment, payer, Seed) is played up to yesterday. Every envelope today\'s ledger grants is opened on its own row by the card sim\'s own rules; set and album completions pay into the inventory. The album always uses Seed, also in Expected mode. Col_Cards_Daily is a separate run of the whole season and can show other envelopes for this day.',
   '10. PLAYER LEVEL: the player starts where a real player of the cell stood (the Luck percentile by level, data_ply_lvl), carried to the morning of the day; every completed level gives the sheet\'s Xp per Level, and filling the level\'s XP req on ply_lvl (cal_curr) or ply_lvl_v2 (cal_new) pays its row on that play. Past the table\'s last level the last row repeats unless the sheet says stop.',
   '11. NOT IN THIS VIEW: Mighty Doors runs (tickets are counted, runs are not played, so their envelopes are missing), team events, offers and purchases, the envelopes the album calibration carries per active day.',
@@ -1046,8 +1047,12 @@ function pbpDay_(a, opts){
   }
 
   // ---- Season Pass: the track of the side, points at session start ----
-  var playedBefore = album.ok ? album.resume.state().playedBefore : null;
+  // D124: the days played before today are a SEGMENT player's (pbpSegDaysBefore_), not the album season's -
+  // with data_col_beh the album player is an album player (20-39 PAYER: 18 days of 27 against the cell's 11)
+  var segDays = PBP_SP_SEGMENT_DAYS ? pbpSegDaysBefore_(a, ctx) : null;
+  var playedBefore = PBP_SP_SEGMENT_DAYS ? (segDays ? segDays.days : null) : (album.ok ? album.resume.state().playedBefore : null);
   var sp = pbpSeasonPass_(a, ctx, base, playedBefore);
+  if (sp) sp.daysFrom = !PBP_SP_SEGMENT_DAYS ? (sp.own ? 'album' : 'expected') : (segDays ? 'segment' : 'expected');
 
   // ---- goal trackers: key -> function() -> state ----
   var T = {}, completed = sim.startLevel - 1, cum = {}, nsNow = null, rrNow = null;
@@ -1277,6 +1282,38 @@ function pbpAlbum_(a, ctx){
   }
 }
 
+// D124 (2026-11-30, user decision): whose days the Season Pass bar counts. Reported: 20-39 PAYER, seven seeds, none
+// under tier 28 and five finished, against a measured segment average of tier 22 on day 13. The points were the CELL's
+// SPT per active day x the days of the album block's player - and since data_col_beh (D97) that player is an ALBUM
+// player: 18.1 days played of 27 over 60 seeds against the cell's 10.8 (median 21 against 7), so 67-77% started day
+// 28 with the pass finished. The pass is not an album feature: its days are now a player of the SEGMENT.
+//   Sampled   one player drawn with Seed off data_seg_beh's active-day curve (the card sim's own D48 draw:
+//             attendanceCurve_ / attendanceScale_ on the CELL's row), then each earlier window day played or not
+//             on that player's rates. The stream depends on Seed, segment and payer only, so the same Seed is
+//             the same player on every day and their days only grow with the day.
+//   Expected  the segment's expected days (the sum of the daily activity rates).
+// The album block keeps the album player's season. PBP_SP_SEGMENT_DAYS = false restores the album player's days.
+// ONLY the play-by-play: the card sim's own Season Pass climb (CARD_SP_PER_PLAYER) is untouched.
+var PBP_SP_SEGMENT_DAYS = true;
+/** { days, target } - the days a player of the segment played before a.day - or null (Expected mode, or no
+ *  active-day curve to draw from: the caller then uses the segment's expected days). */
+function pbpSegDaysBefore_(a, ctx){
+  if (!a.sampled) return null;
+  var b = ctx.ds.beh(a.seg, a.payer) || {}, wd = num(b.weekday_active_rate), we = num(b.weekend_active_rate);
+  if (!(wd > 0 || we > 0)) return null;
+  var W = windowDays_(), target = null;
+  var rs = mulberry32_((pbpHash_(['sp-days', a.seg, a.payer, a.seed].join('|'))) >>> 0);
+  var curve = (typeof attendanceCurve_ === 'function') ? attendanceCurve_(b, W) : null;
+  if (curve && typeof curveAt_ === 'function' && typeof attendanceScale_ === 'function'){
+    target = curveAt_(curve, rs());
+    var s = attendanceScale_(wd, we, W, target);
+    wd = Math.min(1, wd * s); we = Math.min(1, we * s);
+  } else rs();                                              // the draw is spent either way: the days below do not shift
+  var n = 0;
+  for (var d = 1; d < a.day; d++) if (rs() < (isWeekend_(d) ? we : wd)) n++;
+  return { days: n, target: target };
+}
+
 /** The Season Pass of the calendar's side on a.day: the track and this player's points at session start
  *  (note 11), or null when no Season Pass runs that day / the track cannot be read. */
 function pbpSeasonPass_(a, ctx, base, playedBefore){
@@ -1319,7 +1356,8 @@ function pbpToday_(a, sim, sp, album, boards){
               (t >= sp.cum.length) ? 'all ' + sp.cum.length + ' tiers done'
                                    : 'tier ' + (t + 1) + ': ' + pbpNum_(sp.start - prev) + '/' + pbpNum_(sp.cum[t] - prev) + ' SPT',
               pbpNum_(sp.perDay) + ' SPT per active day x ' + pbpNum_(sp.before) + ' days played before today' +
-              (sp.own ? ' (this player\'s card-sim season)' : ' (the cell\'s expected days)') +
+              (sp.daysFrom === 'segment' ? ' (a player of the segment, drawn with Seed from data_seg_beh\'s active days)'
+               : sp.daysFrom === 'album' ? ' (this player\'s card-sim season)' : ' (the segment\'s expected days)') +
               (t < sp.cum.length ? '; next: ' + pbpBundle_(sp.free[t] || {}) : '')]);
   }
   if (sim.ply && sim.ply.ok){
