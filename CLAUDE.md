@@ -85,6 +85,9 @@ node harness/_mock_pbp_fill.js [--data v3z11]   # D120 / D121: the play-by-play 
                                  #   a real player-day of data_ns_runs, Fill all sims (70). v3z11 = LiveOpsCal_INITIATIVE (3)
 node harness/_probe_pbp_day.js [--data v3z11] [--cal cal_new] [--day 9] [--seg 20-39] [--payer NONPAYER] [--mode Sampled] [--seed 32] [--noalbum]
                                  # D120: one play-by-play day as the sheet view sees it, as text (today's table, every row's bars, summary)
+node harness/_probe_pbp_sp.js [--data v3z12] [--cal cal_curr]        # the play-by-play's Season Pass at session start: 20-39 tokens per active day, tier / points / days played for seeds 1..7 on four days
+node harness/_probe_pbp_sp_days.js [--data v3z12] [--n 60]           # ...and over N seeds: the simulated player's days played against data_seg_beh's (with data_col_beh the player is an ALBUM player:
+                                 #   20-39 PAYER 18.1 days of 27 against the cell's 10.8, so 67-77% start day 28 with the pass finished - the cell's rate per active day x an album player's days)
 python builders/_build_pbp_v7.py # -> display/EcoGainsSim_PlybyPly_v7.xlsx (D120): the play-by-play frame + six charts, lists parsed from PBP_SPEC in the engine;
                                  #    then python harness/_dump_display_formulas.py (the fill harness mounts the frame from that dump)
 node harness/_mock_cards.js      # same for CardOpenings.gs (D19): PackConfig reader, pool/draw, pity, chests, determinism, namespace hygiene
