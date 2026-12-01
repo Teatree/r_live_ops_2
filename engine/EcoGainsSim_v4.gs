@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D123  2026-11-27';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  SPLS  2026-12-01';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -6622,6 +6622,13 @@ function spPaidStart_(v, hdr){
   return 23;
 }
 
+/** 0-based column of a value-written local sim's bar ('Player Progress (bottom-up)...') in the first 3 rows, or null. */
+function spLocalSimCol_(v){
+  for (var r = 0; r < Math.min(3, v.length); r++)
+    for (var c = 1; c < (v[r] || []).length; c++)
+      if (String(v[r][c] == null ? '' : v[r][c]).indexOf('Player Progress (bottom-up)') === 0) return c;
+  return null;
+}
 function readSPTrack_(sheetName){
   var v = sheetVals_(sheetName);
   var out = { cum: [], free: [], paid: [] };
@@ -6630,6 +6637,11 @@ function readSPTrack_(sheetName){
   for (var i = 0; i < v.length; i++)
     if (String((v[i] || [])[2]).trim().toLowerCase() === 'cumul'){ hdr = i; break; }
   if (hdr < 0) return out;                                  // no ladder found -> caller carries
+  // SPLS (2026-12-01): a value-written local sim right of the ladder (SeasonPassSim.gs, bar 'Player Progress
+  // (bottom-up) ...' in the first rows) is not part of the track: the header row is read up to its column, or a table
+  // header such as 'Coins' over there would extend the paid track's column map.
+  var lsCol = spLocalSimCol_(v);
+  if (lsCol != null){ v = v.slice(); v[hdr] = (v[hdr] || []).slice(0, lsCol); }
   // The two tracks repeat the same reward headers, so the split is found by locating where the
   // header run STARTS OVER rather than by pinning D..W / X..AQ. Retiring a pack tier means
   // deleting a reward column, which slides the paid block one to the left; with fixed ranges the
@@ -8292,7 +8304,7 @@ function ECOGAINS_BUILD(nonce){
   }
 
   rows.push(['--- build stamps (which COPY of each file won) ---', '', '', '']);
-  ['ENGINE_BUILD', 'CARDSIM_BUILD', 'DAILY_BUILD', 'SPS_BUILD', 'CHANGESUM_BUILD', 'SIMFILL_BUILD', 'KITEX_BUILD', 'RRX_BUILD', 'PBP_BUILD'].forEach(function(v){
+  ['ENGINE_BUILD', 'CARDSIM_BUILD', 'DAILY_BUILD', 'SPS_BUILD', 'CHANGESUM_BUILD', 'SIMFILL_BUILD', 'KITEX_BUILD', 'RRX_BUILD', 'PBP_BUILD', 'SPLS_BUILD'].forEach(function(v){
     rows.push([v, has(v) ? eval(v) : 'NOT IN THIS PROJECT', '', has(v) ? '' : 'NO']);
   });
 
@@ -8319,6 +8331,8 @@ function ECOGAINS_BUILD(nonce){
   row('play-by-play is the menu run (D120)', has('pbpFill_') && has('pbpDay_'), true);
   row('card season can stop before a day (D120)', has('runOneCardSeason_') && src('runOneCardSeason_').indexOf('stopBeforeDay') >= 0, true);
   row('River Rush hands the play-by-play its round bar (D120)', has('rrPbpOn_') && src('rrPbpOn_').indexOf('barAt') >= 0, true);
+  // SPLS: the Season Pass local sim, and the SP reader stopping at its bar
+  row('Season Pass local sim is the menu run (SPLS)', has('splsFill_') && has('spLocalSimCol_') && src('readSPTrack_').indexOf('spLocalSimCol_') >= 0, true);
 
   rows.push(['--- if any row says NO ---', '', '', '']);
   rows.push(['1. re-paste that file, then reload the spreadsheet tab', '', '', '']);
@@ -8348,6 +8362,7 @@ function onOpen(){
     .addItem('Compute export scale', 'fillExportScale')      // D87: the per-event export scale table
     .addItem('Fill River Rush local sim', 'fillRiverRushLocalSim')   // RiverRush.gs (D115): Ri / Ri_v2 AI6 + AI16, values
     .addItem('Fill play-by-play', 'fillPlayByPlay')                   // EcoGainsSim_PBP.gs (D120): one player-day, values + bars
+    .addItem('Fill Season Pass local sim', 'fillSeasonPassLocalSim')  // SeasonPassSim.gs (SPLS): SP_v2 AW1, values
     // D52 (2026-09-10): the answer to "Exceeded maximum execution time (line 0)". A custom
     // function gets 30 seconds and its OWN cold cache, so all 48 ECOGAINS_ formulas rebuild
     // Context + DataStore + every sheet read independently (~2,060 getValues round trips for a

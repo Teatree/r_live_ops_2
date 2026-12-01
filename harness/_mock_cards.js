@@ -3265,6 +3265,7 @@ function logCol(name){
   eval(fs.readFileSync(ENGINE('SimFill.gs'), 'utf8'));
   eval(fs.readFileSync(ENGINE('KiteExplain.gs'), 'utf8'));
   eval(fs.readFileSync(ENGINE('EcoGainsSim_PBP.gs'), 'utf8'));
+  eval(fs.readFileSync(ENGINE('SeasonPassSim.gs'), 'utf8'));   // SPLS: the checker stamps it too
   const g = ECOGAINS_BUILD(0);
   const bad = g.slice(1).filter(r => String(r[3]) === 'NO')
                .map(r => r[0] + ' (live ' + r[1] + ', expected ' + r[2] + ')');
