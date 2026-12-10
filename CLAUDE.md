@@ -47,6 +47,9 @@ analysis/     sim-vs-actual A/B comparison pipeline (2026-08-13): _extract_actua
 reports/      shipped HTML read-outs (LiveOps_v2_resource_ledger, LiveOps_v2_sim_vs_actual_discrepancy,
               LiveOps_v3_economy_playbook — the 12 v3 config proposals, bluish theme)
 display/      the generated display xlsx files (import into the Google workbook)
+handover/     the configs-only handover package for another LLM (2026-12-10): LiveOps_Configs_live.xlsx (one
+              copy of every LIVE/base config + cal_curr, values only) + HANDOVER.md (each sheet's event, cells and
+              target server JSON fields). Rebuild with builders/_build_config_handover.py
 workbooks/    Google Sheets exports: NEW_LIVEOPS_CALENDAR_ECO (N), RM/NS reference workbooks + csv
 sqls/         Athena queries (one per data_* sheet) + the Python Sheets-export step
 design_pdfs/  game-design PDFs (DRBL* = Dream Blast events, NEST* = related events)
@@ -94,6 +97,8 @@ node harness/_mock_spls.js [--data v3z13] [--n 2000]   # D125: the Season Pass l
 node harness/_probe_spls.js [--data v3z13] [--payer All] [--detail 20-39] [--n 2000] [--out analysis/out/spls_tables.json]   # D125: the tables as text / JSON
 python builders/_build_sp_localsim.py [--workbook <file>] [--tables analysis/out/spls_tables.json]   # -> display/SP_v2_LocalSim_v1.xlsx (D125): SP_v2 of the newest
                                  #    'LiveOpsCal_INITIATIVE' cell for cell + the local sim frame at AW1, pre-filled with the probe's JSON (run the probe first)
+python builders/_build_config_handover.py [--workbook <file>]   # -> handover/LiveOps_Configs_live.xlsx: the base configs of the newest
+                                 #    'LiveOpsCal_INITIATIVE (latest_latest)' (no _v2), config cells only, values; doc = handover/HANDOVER.md
 python builders/_build_pbp_v7.py # -> display/EcoGainsSim_PlybyPly_v7.xlsx (D120): the play-by-play frame + six charts, lists parsed from PBP_SPEC in the engine;
                                  #    then python harness/_dump_display_formulas.py (the fill harness mounts the frame from that dump)
 node harness/_mock_cards.js      # same for CardOpenings.gs (D19): PackConfig reader, pool/draw, pity, chests, determinism, namespace hygiene
