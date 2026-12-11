@@ -51,6 +51,24 @@
  * cell and side - noisy); rule = Chuck's Challenge under the D86 user rule; export only = in data_gains but not an
  * engine row (Col - Chests), carried. A. 0 players are not included (no behaviour telemetry).
  *
+ * ALBUM COMPLETERS (D126, 2026-12-11, user decisions): a band right after the whole-population one, 'Album completers'
+ * x {All payers, NONPAYER, PAYER}, shown when the workbook carries 'data_gains_album' - the data_gains query run again on
+ * the players who completed album 1 by the pull's data_through_date (= the recipients of a 'Col - Albums' grant), same
+ * columns, segments, ALL rows, arms and window (PROMPT_album_completers_gains.md). The completers are not an engine cell
+ * (no behaviour, ranks or balances of their own), so per (source, resource):
+ *   CURRENT = their own per-player export amount (amount_per_earner x resource_earners / players_in_cell of the ALL
+ *             row; pooled over the segment rows when the pull has no ALL row), window-scaled like data_gains - the
+ *             scale of the segment cells they come from, weighted by completers per cell - times what the engine adds
+ *             to the export on the measured side (the cells' measured / export, mixed the same way; 1 for every source
+ *             but a few, e.g. Core SPT's SPTx2-buff SPT, D54). A (source, resource) the export carries for any member
+ *             cell of the payer flag but not for the completers is a measured 0.
+ *   NEW     = CURRENT x SUM_s N_s new_s / SUM_s N_s current_s over the member cells of the payer flag, N_s = completers
+ *             in cell s (data_gains_album's players_in_cell) - the ALL band's mixRow_ rule. Where the export is silent
+ *             for the cells too (a bottom-up column), both sides are the cells' per-player amounts mixed the same way
+ *             (FLAGGED: an average player of the cell, not a completer); the D86 stand-in and the NEW sources the
+ *             current calendar does not run take that mix as well.
+ * No data_gains_album = no band; every other band is unchanged either way (gated, harness/_mock_cs_album.js).
+ *
  * STALE MARK (D88): the sheet holds values. An edit to any sheet the engine reads (REFRESH_WATCH) writes a red
  * STALE line into A2 (csMarkStale_, called from onEdit) until the next fill - (15)'s summary had been filled
  * before the v2 re-fit was applied and read as the engine's answer for the configs under it.
@@ -60,7 +78,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD().
-var CHANGESUM_BUILD = 'ChangeSummary.gs  D122 2026-11-26';
+var CHANGESUM_BUILD = 'ChangeSummary.gs  D126 2026-12-11';
 
 var CS_SHEET = 'change_summary';
 var CS_SEGMENTS = ['0-9', '10-19', '20-39', '40-99', '100+'];   // the fallback: a pull with no data_seg_beh rows
@@ -89,6 +107,10 @@ var CS_TABLES = [
 var CS_EPS = 1e-12;
 var CS_RED = '#CC0000';
 var CS_COL_CATS = { 'Col - Sets': 1, 'Col - Albums': 1 };
+// D126: the album completers' band (data_gains_album). CS_ALBUM_ON = false leaves it out even when the sheet is there.
+var CS_ALBUM_SHEET = 'data_gains_album';
+var CS_ALBUM_SEG = 'Album completers';
+var CS_ALBUM_ON = true;
 
 function fillChangeSummary(){
   if (typeof Context === 'undefined' || typeof resultRow_ !== 'function')
@@ -102,20 +124,23 @@ function fillChangeSummary(){
   var ctx = Context.get();
   var days = (typeof windowDays_ === 'function') ? windowDays_() : 33;
   var prices = csPrices_();
-  var extras = csExportOnlyCats_();
+  var alb = CS_ALBUM_ON ? csAlbumData_(ctx) : null;           // D126: the album completers' pull, or null
+  var extras = csExportOnlyCats_(alb);
   var cats = CATEGORY_ORDER.concat(extras);
   var popInfo = csPopulation_(ctx);
+  var standIn = {};
+  CATEGORY_ORDER.forEach(function(c){ if (typeof laneStandInActive_ === 'function' && laneStandInActive_(c, ctx)) standIn[c] = 1; });
   var cells = csCellRows_(ctx, extras, popInfo);
+  var albInfo = alb ? csAlbumCells_(ctx, cells, cats, alb, standIn) : null;
+  if (albInfo) cells = cells.concat(albInfo.cells);
   var blocks = csBlocks_(cells, cats, prices, ctx);
   var allCmp = csAllCompare_(cells, cats, prices, ctx);     // D94: the ALL band against the weighted merge it replaces
   var grp = (typeof spsGroupOf_ === 'function') ? spsGroupOf_().map : {};
   var dflt = (typeof SPS_DEFAULT_GROUP !== 'undefined') ? SPS_DEFAULT_GROUP : 'META';
   var groupOf = function(cat){ return grp[cat] || dflt; };
-  var standIn = {};
-  CATEGORY_ORDER.forEach(function(c){ if (typeof laneStandInActive_ === 'function' && laneStandInActive_(c, ctx)) standIn[c] = 1; });
 
   var L = csLayout_();
-  var head = csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp);
+  var head = csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp, albInfo);
   var body = [], marks = [];                          // marks: {total, first, fmtAbs}
   [{ label: days + ' days', k: 1, fmtAbs: '#,##0.00' },
    { label: 'Daily avg', k: 1 / days, fmtAbs: '#,##0.000' }].forEach(function(per, pi){
@@ -225,18 +250,149 @@ function csValue_(row, prices){
   RESOURCES.forEach(function(r){ s += num(row[r]) * num(prices[r]); });
   return s;
 }
-/** Categories the export carries that are not engine rows (they would otherwise vanish from both sides). */
-function csExportOnlyCats_(){
-  var v = sheetVals_('data_gains');
-  if (!v || v.length < 2) return [];
-  var c = headerIndex_(v[0])['category'];
-  if (c == null) return [];
+/** Categories the export carries that are not engine rows (they would otherwise vanish from both sides). D126: and
+ *  those the album completers' pull carries (`alb`, csAlbumData_), so a category only completers earn has a row. */
+function csExportOnlyCats_(alb){
   var seen = {}, out = [];
-  for (var i = 1; i < v.length; i++){
-    var k = String(v[i][c] == null ? '' : v[i][c]).trim();
-    if (k && !seen[k] && CATEGORY_ORDER.indexOf(k) < 0){ seen[k] = 1; out.push(k); }
-  }
+  var add = function(v){
+    if (!v || v.length < 2) return;
+    var c = headerIndex_(v[0])['category'];
+    if (c == null) return;
+    for (var i = 1; i < v.length; i++){
+      var k = String(v[i][c] == null ? '' : v[i][c]).trim();
+      if (k && !seen[k] && CATEGORY_ORDER.indexOf(k) < 0){ seen[k] = 1; out.push(k); }
+    }
+  };
+  add(sheetVals_('data_gains'));
+  if (alb) add(alb.vals);
   return out.sort();
+}
+
+// ---- D126: the album completers ------------------------------------------------------------------
+/** data_gains_album, read like data_gains (the anchor arm, segments canonical, the LAST row of a repeated key):
+ *  {vals, ape(seg, payer, cat, res), earners(seg, payer, res), players(seg, payer), segs: canonical segments with a
+ *  players_in_cell, hasAll: {payer: true}, dupes, through: the data_through_date text}, or null when the sheet is absent,
+ *  empty or lacks a column the per-player conversion needs. */
+function csAlbumData_(ctx){
+  var raw = sheetVals_(CS_ALBUM_SHEET);
+  if (!raw || raw.length < 2) return null;
+  var v = (typeof armRows_ === 'function') ? armRows_(raw, CS_ALBUM_SHEET) : raw;
+  var h = headerIndex_(v[0] || []);
+  var need = ['engagement_segment', 'payer_flag', 'category', 'resource', 'amount_per_earner', 'resource_earners', 'players_in_cell'];
+  var missing = need.filter(function(k){ return h[k] == null; });
+  if (missing.length){
+    try { Logger.log(CS_ALBUM_SHEET + ' is missing ' + missing.join(', ') + ' - the Album completers band is left out.'); } catch (e){}
+    return null;
+  }
+  var ape = {}, earn = {}, players = {}, segs = {}, hasAll = {}, dupes = 0, through = '';
+  for (var i = 1; i < v.length; i++){
+    var r = v[i];
+    if (!r[h['engagement_segment']]) continue;
+    var s = segCanon_(r[h['engagement_segment']]), p = String(r[h['payer_flag']]).trim();
+    var cat = String(r[h['category']]).trim(), res = String(r[h['resource']]).trim();   // the raw name, as DataStore keys data_gains
+    var k = [s, p, cat, res].join('|');
+    if (ape[k] !== undefined) dupes++;
+    ape[k] = num(r[h['amount_per_earner']]);
+    earn[[s, p, res].join('|')] = num(r[h['resource_earners']]);
+    players[[s, p].join('|')] = num(r[h['players_in_cell']]);
+    if (s === SEG_ALL) hasAll[p] = true; else segs[s] = true;
+    if (!through && h['data_through_date'] != null && r[h['data_through_date']] !== '' && r[h['data_through_date']] != null)
+      through = String(r[h['data_through_date']]).slice(0, 10);
+  }
+  return {
+    vals: v, dupes: dupes, through: through, hasAll: hasAll, segs: Object.keys(segs),
+    ape: function(seg, payer, cat, res){ return num(ape[[segCanon_(seg), payer, cat, res].join('|')]); },
+    earners: function(seg, payer, res){ return num(earn[[segCanon_(seg), payer, res].join('|')]); },
+    players: function(seg, payer){ return num(players[[segCanon_(seg), payer].join('|')]); }
+  };
+}
+/** 'n (x non-payers, y payers)' for the header note. */
+function csAlbumCount_(albInfo){
+  var p = albInfo.players || {}, a = num(p.NONPAYER), b = num(p.PAYER);
+  return (a + b).toLocaleString() + ' (' + a.toLocaleString() + ' non-payers, ' + b.toLocaleString() + ' payers)';
+}
+/** The window scale data_gains' amounts take for (cat, cell, resource): DataStore's own scaleFn, 1 without one. */
+function csAlbumScale_(ctx, cat, seg, payer, res){
+  var ds = ctx.ds;
+  return (ds && typeof ds.scaleFn === 'function') ? num(ds.scaleFn(cat, segCanon_(seg), payer, res)) : 1;
+}
+/** The completers' per-player CURRENT amount of (cat, res) for one payer flag, window-scaled. From the ALL row when
+ *  the pull has one (scale = the member cells' scales weighted by completers per cell), else pooled over the segment
+ *  rows (each segment row on its own cell's scale). null when the completers' pull has no row for it. */
+function csAlbumOwn_(ctx, alb, cat, res, payer, mem){
+  var perPlayer = function(seg){
+    var n = alb.players(seg, payer), a = alb.ape(seg, payer, cat, res);
+    return (n > 0 && a > 0) ? { amt: a * alb.earners(seg, payer, res), n: n } : null;
+  };
+  if (alb.hasAll[payer]){
+    var all = perPlayer(SEG_ALL);
+    if (!all) return null;
+    var w = 0, sc = 0;
+    mem.forEach(function(m){ w += m.n; sc += m.n * csAlbumScale_(ctx, cat, m.cell.seg, payer, res); });
+    var scale = (w > 0) ? sc / w : csAlbumScale_(ctx, cat, SEG_ALL, payer, res);
+    return all.amt * scale / all.n;
+  }
+  var tot = 0, n = 0, any = false;
+  mem.forEach(function(m){
+    var x = perPlayer(m.cell.seg);
+    if (x){ any = true; tot += x.amt * csAlbumScale_(ctx, cat, m.cell.seg, payer, res); }
+    n += alb.players(m.cell.seg, payer);
+  });
+  return (any && n > 0) ? tot / n : null;
+}
+/** The completers' two cells (NONPAYER, PAYER) for csBlocks_, built from the engine cells already priced (`cells`,
+ *  csCellRows_): see the D126 note at the top of the file. Returns {cells, notes, players: {payer: n}} or null when
+ *  the pull has no completers at all. */
+function csAlbumCells_(ctx, cells, cats, alb, standIn){
+  var out = [], notes = [], players = {};
+  var ignore = (ctx.ds && ctx.ds.ignore) || {};
+  CS_PAYERS.forEach(function(payer){
+    var members = cells.filter(function(x){ return !x.all && !x.album && x.payer === payer; });
+    var mem = members.map(function(x){ return { cell: x, n: alb.players(x.seg, payer) }; });
+    var W = 0;
+    mem.forEach(function(m){ W += m.n; });
+    var pop = alb.hasAll[payer] ? alb.players(SEG_ALL, payer) : W;
+    players[payer] = pop;
+    if (!(pop > 0)) return;
+    if (!(W > 0)){
+      // no per-segment rows: the change is mixed by the cells' own players (the completers' mix is unknown)
+      mem = members.map(function(x){ return { cell: x, n: num(x.pop) }; });
+      mem.forEach(function(m){ W += m.n; });
+      notes.push(payer + ': ' + CS_ALBUM_SHEET + ' has no per-segment rows, so the change is mixed by each cell\'s players, not by its completers');
+    }
+    var rows = {};
+    cats.forEach(function(cat){
+      var cur = {}, nw = {}, anc = {};
+      var mixOnly = !!(standIn && standIn[cat]) || !!ignore[cat];
+      RESOURCES.forEach(function(r){
+        var sc = 0, sn = 0, se = 0, cellAnc = false;
+        mem.forEach(function(m){
+          var row = m.cell.rows[cat];
+          if (!row) return;
+          sc += m.n * num(row.cur[r]); sn += m.n * num(row.nw[r]); se += m.n * num(row.exp && row.exp[r]);
+          if (row.anc && row.anc[r]) cellAnc = true;
+        });
+        var own = mixOnly ? null : csAlbumOwn_(ctx, alb, cat, r, payer, mem);
+        if (!mixOnly && (own != null || cellAnc)){
+          // the export carries it for the cells: a missing completer row is a measured 0. What the engine adds to the
+          // export (CURRENT / export of the cells, mixed by completers; 1 where it adds nothing) is carried in proportion
+          var c = ((own != null) ? own : 0) * ((se > CS_EPS) ? sc / se : 1);
+          cur[r] = c;
+          nw[r] = (sc > CS_EPS) ? c * sn / sc : c;
+          anc[r] = true;
+        } else {
+          cur[r] = (W > 0) ? sc / W : 0;
+          nw[r] = (W > 0) ? sn / W : 0;
+          anc[r] = false;
+        }
+      });
+      rows[cat] = { cur: cur, nw: nw, anc: anc };
+    });
+    out.push({ seg: CS_ALBUM_SEG, payer: payer, pop: pop, rows: rows, album: true });
+  });
+  if (!out.length) return null;
+  if (alb.dupes) notes.push(CS_ALBUM_SHEET + ' lists ' + alb.dupes + ' key(s) twice (the last row is read)');
+  return { cells: out, notes: notes, players: players, through: alb.through };
 }
 /** The pull's own population, per cell (D88): players_in_cell, resource_earners per resource, and which
  *  (category, resource) the export carries. perPlayer = false when the pull lacks the two columns (an older
@@ -290,11 +446,14 @@ function csCellRows_(ctx, extras, popInfo){
                   ? LANE_STANDIN[cat].like : cat;                // D86: Chuck's NEW is Red's row - Red's earners
         var cur = conv(cat, measuredRow_(cat, seg, payer, ctx.ds), {});
         var nw = conv(src, resultRow_(cat, seg, payer, ctx), anc);
-        rows[cat] = { cur: cur, nw: nw, anc: anc };
+        // D126: the export alone, per player - measured / export is what the engine adds to the export (the SPT the
+        // SPTx2 buff minutes earn on Core, D54), carried onto the album completers in the same proportion
+        var exp = conv(cat, ctx.ds.dataRow(cat, seg, payer), {});
+        rows[cat] = { cur: cur, nw: nw, anc: anc, exp: exp };
       });
       (extras || []).forEach(function(cat){
         var anc = {}, d = conv(cat, ctx.ds.dataRow(cat, seg, payer), anc);
-        rows[cat] = { cur: d, nw: d, anc: anc };
+        rows[cat] = { cur: d, nw: d, anc: anc, exp: d };
       });
       var pop = per ? pc.players : num(ctx.ds.beh(seg, payer).unique_players);
       cells.push({ seg: seg, payer: payer, pop: pop, rows: rows, all: (seg === allSeg) });
@@ -311,16 +470,22 @@ function csBlocks_(cells, cats, prices, ctx, mergedAll){
   // every member cell. An ALL cell is never part of another band.
   var hasAll = !mergedAll && cells.some(function(x){ return x.all; });
   var allSeg = hasAll ? cells.filter(function(x){ return x.all; })[0].seg : CS_ALL_MERGED;
+  // D126: the album completers' cells are a band of their own, right after the whole population, and part of no other
+  var hasAlb = !mergedAll && cells.some(function(x){ return x.album; });
   var segs = [], seenSeg = {};
-  cells.forEach(function(x){ if (!x.all && !seenSeg[x.seg]){ seenSeg[x.seg] = 1; segs.push(x.seg); } });
-  [allSeg].concat(segs).forEach(function(seg){
+  cells.forEach(function(x){ if (!x.all && !x.album && !seenSeg[x.seg]){ seenSeg[x.seg] = 1; segs.push(x.seg); } });
+  [allSeg].concat(hasAlb ? [CS_ALBUM_SEG] : [], segs).forEach(function(seg, si){
     ['All'].concat(CS_PAYERS).forEach(function(payer){
-      var top = (seg === allSeg);
+      var top = (si === 0);
+      var albBand = hasAlb && si === 1;
       var mem = cells.filter(function(x){
         if (payer !== 'All' && x.payer !== payer) return false;
+        if (albBand) return !!x.album;
+        if (x.album) return false;
         if (top) return hasAll ? x.all : !x.all;
         return !x.all && x.seg === seg;
       });
+      if (!mem.length) return;
       var w = 0;
       mem.forEach(function(x){ w += x.pop; });
       var rows = {};
@@ -385,7 +550,7 @@ function csAllCompare_(cells, cats, prices, ctx){
   };
   return { all: tot(csBlocks_(cells, cats, prices, ctx)), merged: tot(csBlocks_(cells, cats, prices, ctx, true)) };
 }
-function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp){
+function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp, albInfo){
   var blank = function(){ var a = []; for (var c = 0; c < L.nCols; c++) a.push(''); return a; };
   var r1 = blank(), r2 = blank(), r3 = blank(), r4 = blank(), r5 = blank(), r6 = blank();
   var when = '';
@@ -416,6 +581,13 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp){
                     (100 * allCmp.merged.pct).toFixed(2) + '%) for the weighted mean it replaces; its Saga, Night Sky, ToF and collection rows are ' +
                     'the member segments pooled (they are configured per segment). '
                   : '') +
+          (albInfo ? 'ALBUM COMPLETERS (D126): the ' + csAlbumCount_(albInfo) + ' players who completed album 1' +
+                     (albInfo.through ? ' by ' + albInfo.through : '') + ' (' + CS_ALBUM_SHEET + '); CURRENT = their own measured gains, NEW = ' +
+                     'CURRENT x the change of the segment x payer cells they come from, weighted by completers per cell; a column the ' +
+                     'export does not carry is the cells\' average player on both sides (not a completer)' +
+                     (albInfo.notes.length ? ' [' + albInfo.notes.join('; ') + ']' : '') + '. '
+                   : (CS_ALBUM_ON && !sheetVals_(CS_ALBUM_SHEET).length ? 'No ' + CS_ALBUM_SHEET + ' sheet: the Album completers band is left out ' +
+                      '(PROMPT_album_completers_gains.md). ' : '')) +
           'One band per segment x payer (TOTAL first, then sources by CURRENT value); the ' + days + '-day totals, then the daily ' +
           'averages. Filter any column on row ' + CS_HEADER_ROW + '. Model: anchored = measured x the model\'s change; bottom-up = no ' +
           'measured level; carried = no simulator, NEW = CURRENT; card sim = 50 seeded seasons per cell (noisy)' +

@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  SPLS  2026-12-01';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D126  2026-12-11';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -8333,6 +8333,7 @@ function ECOGAINS_BUILD(nonce){
   row('River Rush hands the play-by-play its round bar (D120)', has('rrPbpOn_') && src('rrPbpOn_').indexOf('barAt') >= 0, true);
   // SPLS: the Season Pass local sim, and the SP reader stopping at its bar
   row('Season Pass local sim is the menu run (SPLS)', has('splsFill_') && has('spLocalSimCol_') && src('readSPTrack_').indexOf('spLocalSimCol_') >= 0, true);
+  row('change summary has the album completers band (D126)', has('csAlbumCells_') && src('csBlocks_').indexOf('CS_ALBUM_SEG') >= 0, true);
 
   rows.push(['--- if any row says NO ---', '', '', '']);
   rows.push(['1. re-paste that file, then reload the spreadsheet tab', '', '', '']);
@@ -8397,6 +8398,7 @@ var REFRESH_WATCH = ['c_saga','c_saga_v2','c_day','c_day_v2','RM','RM_1st','RM_2
   'data_ns_per_day_reach','data_ns_streak_dist','data_ns_runs',   // D107 / D111: per-day claims, the curve, the day replays
   'Ri','Ri_v2','data_rr_runs','data_rr_days','data_rr_places',   // D113: River Rush (RiverRush.gs, the Ri local sim); data_rr_picks not read since D117
   'ply_lvl','ply_lvl_v2','data_ply_lvl','data_ply_lvl_table',    // D122: Player Level
+  'data_gains_album',                                             // D126: the album completers' gains (change_summary's band)
   // NET inputs: data_econ_daily feeds ECOGAINS_DAILY's NET blocks (live custom function);
   // data_econ only feeds the menu-run Sim per Segment fill — watching it is harmless, but an edit
   // there still needs menu > Fill Sim per Segment to re-run.

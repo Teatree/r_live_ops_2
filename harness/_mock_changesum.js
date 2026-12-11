@@ -6,6 +6,7 @@
 //
 //   node harness/_mock_changesum.js              (defaults to --data v3k, LIVE_OPS_V3 (15))
 //   node harness/_mock_changesum.js --data v3h
+//   node harness/_mock_changesum.js --data v3z13 --d126   (D126 only: the album completers' band, on any dump with players_in_cell)
 //
 // The SpreadsheetApp mock and the engine loader are the shared ones from _mock_cards.js. Added here, because only
 // this file needs them: a sheet that can be INSERTED and CLEARED, and recorders for the formatting calls (number
@@ -116,6 +117,174 @@ function GATES() {
   const V = () => data[CS_SHEET_NAME].values;
   const cell = (r, c) => { const row = V()[r - 1] || []; return row[c - 1] === undefined ? '' : row[c - 1]; };
   check('a workbook without change_summary gets one', !!data[CS_SHEET_NAME] && V().length > 0);
+
+  // ---------------------------------------------------------------- D126: the album completers' band (data_gains_album)
+  // Fixtures built from the dump's own data_gains (no frozen number): the completers' pull is the data_gains query run
+  // on the completers, so a data_gains_album holding one cell's rows (relabelled ALL as well) IS 'the completers are
+  // exactly that cell' - the band must then equal that cell's band, every source and resource, both sides.
+  {
+    const N = (x) => (x === '' || x === undefined) ? 0 : Number(x);
+    const near = (a, b, tol) => Math.abs(N(a) - N(b)) <= (tol || 1e-9) * Math.max(1, Math.abs(N(b)));
+    const HR = CS_HEADER_ROW;
+    const snapAlb = data['data_gains_album'];
+    const g = data['data_gains'].values, gh = g[0], ix = (n) => gh.indexOf(n);
+    const armOk = (r) => ix('ab_variant') < 0 || !ANCHOR_ARM || String(r[ix('ab_variant')]).trim() === ANCHOR_ARM;
+    const segOf = (r) => segCanon_(r[ix('engagement_segment')]);
+    const rowsOfSeg = (s) => g.slice(1).filter(r => armOk(r) && segOf(r) === segCanon_(s)).map(r => r.slice());
+    const relabel = (rows, lab, players) => rows.map(r => { const x = r.slice(); x[ix('engagement_segment')] = lab;
+      if (players) x[ix('players_in_cell')] = players[String(x[ix('payer_flag')]).trim()]; return x; });
+    const put = (rows, hdr) => { data[CS_ALBUM_SHEET] = { values: [(hdr || gh).slice()].concat(rows), merges: [] }; resetSheetCache_mock(); };
+    const drop = () => { delete data[CS_ALBUM_SHEET]; resetSheetCache_mock(); };
+    const ctxA = Context.get(), dsA = ctxA.ds;
+    const pricesA = csPrices_(), popA = csPopulation_(ctxA);
+    const standA = {}; CATEGORY_ORDER.forEach(c => { if (typeof laneStandInActive_ === 'function' && laneStandInActive_(c, ctxA)) standA[c] = 1; });
+    drop();
+    const extrasA = csExportOnlyCats_(null), catsA = CATEGORY_ORDER.concat(extrasA);
+    const cellsA = csCellRows_(ctxA, extrasA, popA);                     // the engine pass, once
+    const base = csBlocks_(cellsA, catsA, pricesA, ctxA);
+    const S1 = (csSegments_(ctxA).find(s => segCanon_(s) === segCanon_('20-39')) || csSegments_(ctxA)[2]);
+    const S2 = (csSegments_(ctxA).find(s => segCanon_(s) === segCanon_('40-99')) || csSegments_(ctxA)[3]);
+    const blk = (bl, seg, payer) => bl.find(b => b.seg === seg && b.payer === payer);
+    const sameRows = (a, b) => { const bad = [];
+      catsA.forEach(cat => RESOURCES.forEach(r => {
+        if (!near(a.rows[cat].cur[r], b.rows[cat].cur[r]) || !near(a.rows[cat].nw[r], b.rows[cat].nw[r]))
+          bad.push(cat + '|' + r + ' ' + N(a.rows[cat].cur[r]).toFixed(4) + '/' + N(b.rows[cat].cur[r]).toFixed(4) + ' -> ' +
+                   N(a.rows[cat].nw[r]).toFixed(4) + '/' + N(b.rows[cat].nw[r]).toFixed(4)); }));
+      return bad; };
+
+    // A0: no sheet / a sheet missing a column the conversion needs -> no band
+    check('D126 A0: no data_gains_album -> csAlbumData_ is null (no band)', csAlbumData_(ctxA) === null);
+    { const h2 = gh.slice(); h2[ix('players_in_cell')] = 'players_x'; put(rowsOfSeg(S1), h2);
+      check('D126 A0b: a data_gains_album without players_in_cell is not read (no band, logged)', csAlbumData_(ctxA) === null); drop(); }
+
+    // A1 + A2: completers = exactly the S1 cell
+    put(rowsOfSeg(S1).concat(relabel(rowsOfSeg(S1), 'ALL')));
+    const alb1 = csAlbumData_(ctxA), ai1 = csAlbumCells_(ctxA, cellsA, catsA, alb1, standA);
+    const withA = csBlocks_(cellsA.concat(ai1.cells), catsA, pricesA, ctxA);
+    {
+      const others = withA.filter(b => b.seg !== CS_ALBUM_SEG);
+      const sameOthers = others.length === base.length && others.every((b, i) => b.seg === base[i].seg && b.payer === base[i].payer &&
+                                                                     sameRows(b, base[i]).length === 0);
+      check('D126 A1: with the band, every other band is unchanged, in the same order', sameOthers, others.length + ' vs ' + base.length + ' bands');
+      const order = withA.map(b => b.seg + '/' + b.payer);
+      check('D126 A1b: the band is the three blocks right after the whole-population band (All payers, NONPAYER, PAYER)',
+            order[3] === CS_ALBUM_SEG + '/All' && order[4] === CS_ALBUM_SEG + '/NONPAYER' && order[5] === CS_ALBUM_SEG + '/PAYER' &&
+            order.filter(o => o.indexOf(CS_ALBUM_SEG + '/') === 0).length === 3, order.slice(0, 7).join(', '));
+      const bad = [];
+      ['All'].concat(CS_PAYERS).forEach(p => { sameRows(blk(withA, CS_ALBUM_SEG, p), blk(base, S1, p)).slice(0, 3).forEach(x => bad.push(p + ': ' + x)); });
+      check('D126 A2: completers = exactly the ' + S1 + ' cell -> the band equals that cell\'s band (every source x resource, CURRENT and NEW, all three payer blocks)',
+            bad.length === 0, bad.slice(0, 4).join(' | '));
+      // A2b: the gate bites - a 1% error in the completers' own amount is caught
+      const real = csAlbumOwn_;
+      csAlbumOwn_ = function(){ const x = real.apply(null, arguments); return x == null ? x : x * 1.01; };
+      const broken = csBlocks_(cellsA.concat(csAlbumCells_(ctxA, cellsA, catsA, alb1, standA).cells), catsA, pricesA, ctxA);
+      csAlbumOwn_ = real;
+      check('D126 A2b: the gate bites (a 1% error in the completers\' CURRENT is caught)', sameRows(blk(broken, CS_ALBUM_SEG, 'NONPAYER'), blk(base, S1, 'NONPAYER')).length > 0);
+    }
+
+    // A3: completers spread over S1 and S2 -> CURRENT from the ALL row at the completer-weighted scale, NEW = CURRENT x the
+    //     completer-weighted change of the two cells, by hand
+    const Ns = { NONPAYER: [395, 1429], PAYER: [327, 690] };
+    const sumN = { NONPAYER: Ns.NONPAYER[0] + Ns.NONPAYER[1], PAYER: Ns.PAYER[0] + Ns.PAYER[1] };
+    const mixRows = relabel(rowsOfSeg(S1), S1, { NONPAYER: Ns.NONPAYER[0], PAYER: Ns.PAYER[0] })
+      .concat(relabel(rowsOfSeg(S2), S2, { NONPAYER: Ns.NONPAYER[1], PAYER: Ns.PAYER[1] }));
+    const allRows = relabel(rowsOfSeg(S2), 'ALL', sumN);
+    put(mixRows.concat(allRows));
+    {
+      const alb = csAlbumData_(ctxA), ai = csAlbumCells_(ctxA, cellsA, catsA, alb, standA);
+      const cellOf = (s, p) => cellsA.find(x => !x.all && x.seg === s && x.payer === p);
+      const albCell = ai.cells.find(x => x.payer === 'NONPAYER');
+      const c1 = cellOf(S1, 'NONPAYER'), c2 = cellOf(S2, 'NONPAYER'), n1 = Ns.NONPAYER[0], n2 = Ns.NONPAYER[1];
+      let n = 0, bad = [], nBu = 0, badBu = [];
+      catsA.forEach(cat => {
+        if (standA[cat] || (dsA.ignore && dsA.ignore[cat])) return;
+        RESOURCES.forEach(r => {
+          const a = alb.ape('ALL', 'NONPAYER', cat, r);
+          // 'the export carries it' is judged over every member cell of the payer flag, not only the two that hold completers
+          const cellAnc = cellsA.some(x => !x.all && !x.album && x.payer === 'NONPAYER' && x.rows[cat] && x.rows[cat].anc && x.rows[cat].anc[r]);
+          const sc = n1 * N(c1.rows[cat].cur[r]) + n2 * N(c2.rows[cat].cur[r]);
+          const sn = n1 * N(c1.rows[cat].nw[r]) + n2 * N(c2.rows[cat].nw[r]);
+          const se = n1 * N(c1.rows[cat].exp[r]) + n2 * N(c2.rows[cat].exp[r]);
+          const k = se > 1e-12 ? sc / se : 1;                  // what the engine adds to the export (Core SPT's buff SPT)
+          if (a > 0){
+            n++;
+            const scale = (n1 * csAlbumScale_(ctxA, cat, S1, 'NONPAYER', r) + n2 * csAlbumScale_(ctxA, cat, S2, 'NONPAYER', r)) / (n1 + n2);
+            const cur = a * alb.earners('ALL', 'NONPAYER', r) * scale / sumN.NONPAYER * k;
+            const nw = sc > 1e-12 ? cur * sn / sc : cur;
+            if (!near(albCell.rows[cat].cur[r], cur) || !near(albCell.rows[cat].nw[r], nw)) bad.push(cat + '|' + r);
+          } else if (!cellAnc && (sc > 0 || sn > 0)){
+            nBu++;
+            if (!near(albCell.rows[cat].cur[r], sc / (n1 + n2)) || !near(albCell.rows[cat].nw[r], sn / (n1 + n2)) || albCell.rows[cat].anc[r])
+              badBu.push(cat + '|' + r);
+          }
+        });
+      });
+      check('D126 A3: CURRENT = the ALL row per player at the completer-weighted window scale x the cells\' measured / export; NEW = CURRENT x SUM N_s new_s / SUM N_s cur_s (by hand)',
+            n > 20 && bad.length === 0, n + ' anchored amounts, ' + bad.length + ' off ' + bad.slice(0, 3).join(', '));
+      check('D126 A3b: a column the export does not carry for the cells = the cells\' per-player amounts mixed by completers, on both sides (by hand)',
+            nBu > 0 && badBu.length === 0, nBu + ' bottom-up amounts, ' + badBu.length + ' off ' + badBu.slice(0, 3).join(', '));
+      check('D126 A3c: the band\'s population = the ALL rows\' players_in_cell (non-payers, payers)',
+            albCell.pop === sumN.NONPAYER && ai.cells.find(x => x.payer === 'PAYER').pop === sumN.PAYER, albCell.pop + ', ' + ai.cells.find(x => x.payer === 'PAYER').pop);
+
+      // A4: a (category, resource) the export carries for the cells but the completers never earned is a measured 0
+      const pick = (() => { for (const cat of CATEGORY_ORDER){ if (standA[cat]) continue;
+        for (const r of RESOURCES) if (c1.rows[cat].anc && c1.rows[cat].anc[r] && alb.ape('ALL', 'NONPAYER', cat, r) > 0 && N(c1.rows[cat].cur[r]) > 0) return [cat, r]; } return null; })();
+      if (pick){
+        const keep = (row) => !(String(row[ix('category')]).trim() === pick[0] && String(row[ix('resource')]).trim() === pick[1] &&
+                               String(row[ix('payer_flag')]).trim() === 'NONPAYER');
+        put(mixRows.filter(keep).concat(allRows.filter(keep)));
+        const z = csAlbumCells_(ctxA, cellsA, catsA, csAlbumData_(ctxA), standA).cells.find(x => x.payer === 'NONPAYER');
+        check('D126 A4: a ' + pick.join(' / ') + ' row the completers lack (the cells\' export carries it) reads 0 on both sides, not the cells\' amount',
+              N(z.rows[pick[0]].cur[pick[1]]) === 0 && N(z.rows[pick[0]].nw[pick[1]]) === 0 && z.rows[pick[0]].anc[pick[1]] === true);
+      }
+
+      // A5: no ALL rows -> pooled over the segment rows, each on its own cell's scale (by hand)
+      put(mixRows);
+      const albS = csAlbumData_(ctxA), pc = csAlbumCells_(ctxA, cellsA, catsA, albS, standA).cells.find(x => x.payer === 'NONPAYER');
+      let nP = 0, badP = [];
+      catsA.forEach(cat => { if (standA[cat] || (dsA.ignore && dsA.ignore[cat])) return;
+        RESOURCES.forEach(r => {
+          const a1 = albS.ape(S1, 'NONPAYER', cat, r), a2 = albS.ape(S2, 'NONPAYER', cat, r);
+          if (!(a1 > 0 || a2 > 0)) return;
+          nP++;
+          const tot = (a1 > 0 ? a1 * albS.earners(S1, 'NONPAYER', r) * csAlbumScale_(ctxA, cat, S1, 'NONPAYER', r) : 0) +
+                      (a2 > 0 ? a2 * albS.earners(S2, 'NONPAYER', r) * csAlbumScale_(ctxA, cat, S2, 'NONPAYER', r) : 0);
+          const scP = n1 * N(c1.rows[cat].cur[r]) + n2 * N(c2.rows[cat].cur[r]), seP = n1 * N(c1.rows[cat].exp[r]) + n2 * N(c2.rows[cat].exp[r]);
+          if (!near(pc.rows[cat].cur[r], tot / (n1 + n2) * (seP > 1e-12 ? scP / seP : 1))) badP.push(cat + '|' + r);
+        }); });
+      check('D126 A5: a pull with no ALL rows pools the segment rows (each on its cell\'s scale) over their completers (by hand)',
+            nP > 20 && badP.length === 0 && pc.pop === n1 + n2, nP + ' amounts, ' + badP.length + ' off');
+    }
+
+    // A6: the anchor arm only - a Control copy of the rows x1000 changes nothing
+    if (ix('ab_variant') >= 0 && ANCHOR_ARM){
+      const ctl = relabel(rowsOfSeg(S1), 'ALL').map(r => { const x = r.slice(); x[ix('ab_variant')] = 'Control'; x[ix('amount_per_earner')] = N(x[ix('amount_per_earner')]) * 1000; return x; });
+      put(rowsOfSeg(S1).concat(relabel(rowsOfSeg(S1), 'ALL'), ctl));
+      const ctlCells = csAlbumCells_(ctxA, cellsA, catsA, csAlbumData_(ctxA), standA).cells;
+      check('D126 A6: rows of another arm than ' + ANCHOR_ARM + ' are not read', JSON.stringify(ctlCells) === JSON.stringify(ai1.cells));
+    }
+
+    // A7: the fill writes the band, says what it is on row 3, and a workbook without the sheet is unchanged bar that note
+    put(rowsOfSeg(S1).concat(relabel(rowsOfSeg(S1), 'ALL')));
+    const resA = fillChangeSummary();
+    const segCol = CS_KEYS.indexOf('Segment'), vals = V();
+    const albRows = vals.map((r, i) => [r, i]).filter(x => x[0][segCol] === CS_ALBUM_SEG);
+    const firstAlb = albRows.length ? albRows[0][1] : -1;
+    const firstSeg = vals.findIndex((r, i) => i >= HR && r[segCol] === S1);
+    check('D126 A7: the fill writes ' + (2 * 3) + ' Album completers blocks (window + daily), before the first segment band',
+          resA.blocks === base.length + 3 && firstAlb > HR && firstAlb < firstSeg && albRows.length === 2 * 3 * (catsA.length + 1),
+          resA.blocks + ' blocks, ' + albRows.length + ' rows');
+    check('D126 A7b: row 3 says who the completers are and how NEW is priced', /ALBUM COMPLETERS \(D126\)/.test(String(cell(3, 1))));
+    drop();
+    const resB = fillChangeSummary();
+    check('D126 A7c: no data_gains_album -> no band, and row 3 names the missing sheet',
+          resB.blocks === base.length && !V().some(r => r[segCol] === CS_ALBUM_SEG) && /No data_gains_album sheet/.test(String(cell(3, 1))));
+    if (snapAlb !== undefined) data[CS_ALBUM_SHEET] = snapAlb;
+    resetSheetCache_mock();
+  }
+
+  if (process.argv.indexOf('--d126') >= 0){ console.log('\n' + (failures ? failures + ' FAILED' : 'ALL D126 CHECKS PASSED') + ' (--d126: the other sections skipped)'); return; }
+
 
   // ---------------------------------------------------------------- 1. layout
   const L = csLayout_(), W = 2 + RESOURCES.length, HR = CS_HEADER_ROW;
