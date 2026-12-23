@@ -73,7 +73,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var CARDSIM_BUILD = 'CardOpenings.gs     D122 2026-11-26';
+var CARDSIM_BUILD = 'CardOpenings.gs     D127 2026-12-23';
 
 
 var SHEET_SIM   = 'Col_Cards_Daily';   // renamed from 'SimOutput' 2026-08-18
@@ -145,7 +145,7 @@ function gridCol_(){ return LOG_COLS.length + GRID_COL_OFFSET; }
 // The SCAN still starts one column earlier than the block, so a legacy sheet whose grids butt
 // straight against the log is still found rather than silently ignored.
 function gridScanRange_(){
-  return colLetter_(LOG_COLS.length + 1) + '55:' + colLetter_(LOG_COLS.length + 20) + '260';
+  return colLetter_(LOG_COLS.length + 1) + '55:' + colLetter_(LOG_COLS.length + 20) + '260';   // 3 albums of up to 16 sets
 }
 function colLetter_(n){
   var s = '';
@@ -345,6 +345,18 @@ function loadPackConfig_(){
   var qtyByRarity = {};
   blockRows('SNAP POOL', function(row){ return validRarity[String(row[0]).trim()] && isNum(row[1]); })
     .forEach(function(row){ qtyByRarity[String(row[0]).trim()] = num(row[1]); });
+  // D127: 'Copies' (per card), found by its header - what the pool is rebuilt from when 'Qty Count' was
+  // computed for another catalog (cardPoolQty_). No such column -> {} -> Qty Count as typed.
+  var copiesByRarity = {};
+  (function(){
+    var b = labelRow('SNAP POOL'), cc = -1;
+    for (var r = b + 1; b >= 0 && r < Math.min(v.length, b + 4) && cc < 0; r++)
+      for (var c = 1; c < (v[r] || []).length; c++)
+        if (String(v[r][c] == null ? '' : v[r][c]).trim().toLowerCase() === 'copies'){ cc = c; break; }
+    if (cc < 0) return;
+    blockRows('SNAP POOL', function(row){ return validRarity[String(row[0]).trim()] && isNum(row[cc]); })
+      .forEach(function(row){ copiesByRarity[String(row[0]).trim()] = num(row[cc]); });
+  })();
 
   var isPackRow = function(row){ return /^\d+[-\s]*star/i.test(String(row[0]).trim()); };
 
@@ -437,9 +449,16 @@ function loadPackConfig_(){
 
   function rewardTable(label){
     var map = {}, order = [];
-    blockRows(label, function(row){ return String(row[0]).trim() !== '' && isNum(row[1]); })
+    // D127: a row named 'Set 9' / 'Album 2' counts whatever its Coins cell holds - a new row with Coins left
+    // blank used to be dropped, and the set then paid nothing without a word. 'Set #9' and 'set 9' are 'Set 9'.
+    var idRe = /^(set|album)\s*#?\s*(\d+)(.*)$/i;
+    blockRows(label, function(row){
+      var id0 = String(row[0]).trim();
+      return id0 !== '' && (isNum(row[1]) || idRe.test(id0));
+    })
       .forEach(function(row){
-        var id = String(row[0]).trim(), rew = {};
+        var id = String(row[0]).trim(), rew = {}, m = idRe.exec(id);
+        if (m) id = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() + ' ' + Number(m[2]) + m[3];
         REWARD_COLUMNS.forEach(function(rc){ rew[rc.name] = num(row[rc.col]); });
         map[id] = rew;
         order.push(id);
@@ -497,6 +516,8 @@ function loadPackConfig_(){
   return {
     cardsPerSet: cardsPerSet, albumCount: albumCount, albumNames: albumNames,
     rarityOrder: rarityOrder, starsOnDupe: starsOnDupe, qtyByRarity: qtyByRarity,
+    copiesByRarity: copiesByRarity, sheetName: packSheet,
+    panelSets: basics['Number of Sets'], panelCards: basics['Total Cards per Season'],
     cardsPerOpen: cardsPerOpen, guarantees: guarantees, pity: pity, chests: chests,
     buyMinStars:  buy['Min Stars to Consider Buying'],
     buyStartDay:  buy['Urgency Start Day'],
@@ -576,6 +597,96 @@ function requireCompanions_(){
 // call runOneCardSeason_, so they cannot drift apart - which is the failure this project keeps
 // hitting whenever the same value ends up living in two places.
 
+// ---- D127 (2026-12-23): ANY NUMBER OF SETS --------------------------------------------------------
+// A set is whatever the CARD CATALOG says it is: the season core, the grids, the play-by-play and the album run
+// already took the sets from there. What did not follow a 9th set was the PACK side:
+//   * SNAP POOL 'Qty Count' is a formula, Copies x the number of cards of the rarity - counted on the BASE
+//     AlbumConfig (PackConfig_v2 points there too), over rows 3..74. Nine new cards on AlbumConfig_v2 therefore
+//     left the pool at its old size and every card of the season shared fewer copies.
+//   * a SET REWARDS row with a blank Coins cell was dropped, a catalog row with a blank name skipped.
+// cardPoolQty_: a Qty Count that equals Copies x one of the two counts the sheet formula can hold (the base catalog,
+// or this catalog's first 72 rows) is that formula, and becomes Copies x the cards THIS catalog has. Any other number
+// was typed by hand and is used as typed. Same catalog on both sheets = the same pool to the copy.
+// CARD_POOL_FOLLOWS_CATALOG = false reads Qty Count as it stands.
+var CARD_POOL_FOLLOWS_CATALOG = true;
+var CARD_FORMULA_ROWS = 72;                       // the sheet's own count: AlbumConfig!E3:E74
+function cardPoolQty_(cfg, catalog, catalogData, notes){
+  var out = {}, own = {}, first = {}, base = {};
+  catalog.forEach(function(c){ own[c.rarity] = num(own[c.rarity]) + 1; });
+  var count = function(rows, into){
+    rows.slice(0, CARD_FORMULA_ROWS).forEach(function(r){
+      var k = String((r || [])[4] == null ? '' : r[4]).trim();
+      if (k) into[k] = num(into[k]) + 1;
+    });
+  };
+  count(catalogData, first);
+  count((sheetVals_(SHEET_ALBUM) || []).slice(2), base);
+  var grown = [];
+  for (var r in cfg.qtyByRarity){
+    var q = num(cfg.qtyByRarity[r]), k = num((cfg.copiesByRarity || {})[r]);
+    out[r] = q;
+    if (!CARD_POOL_FOLLOWS_CATALOG || !(k > 0) || !(q > 0) || !(own[r] > 0)) continue;
+    var want = k * own[r];
+    if (Math.abs(q - want) < 1e-9) continue;
+    if (Math.abs(q - k * num(base[r])) < 1e-9 || Math.abs(q - k * num(first[r])) < 1e-9){
+      out[r] = want;
+      grown.push(r + ' ' + q + ' -> ' + want);
+    } else notes.push('SNAP POOL ' + r + ': Qty Count ' + q + ' is not Copies x cards (' + k + ' x ' + own[r] + ' = ' + want + '), used as typed');
+  }
+  for (var r2 in own)
+    if (num(out[r2]) < own[r2]) notes.push('SNAP POOL ' + r2 + ' holds ' + num(out[r2]) + ' copies for ' + own[r2] +
+      ' cards: at least one card has no copy, so its set and the album can hardly complete');
+  if (grown.length) notes.push('the snap pool was sized on this catalog, Copies x cards (' + grown.join(', ') +
+    '): the sheet\'s Qty Count still counts another card list');
+  return out;
+}
+/** SET DETAIL VIEWS -> {card id: {name, rarity}}: rows whose third cell is a card id. */
+function cardDetailViews_(rows){
+  var out = {};
+  (rows || []).forEach(function(r){
+    var id = String((r || [])[2] == null ? '' : r[2]).trim();
+    if (!/^CARD[_\s-]*\d/i.test(id) || /^CARD[_\s-]*\d/i.test(String(r[0] == null ? '' : r[0]).trim())) return;
+    var ok = function(x){ var t = String(x == null ? '' : x).trim(); return (t && t.charAt(0) !== '#') ? t : ''; };
+    out[id] = { name: ok(r[0]), rarity: ok(r[1]) };
+  });
+  return out;
+}
+/** What the two sheets do not agree on about the sets; the CARD CATALOG is what is played. */
+function cardSetNotes_(cfg, cardKeysBySet, totalUnique, notes){
+  var sets = Object.keys(cardKeysBySet).map(Number).sort(function(a, b){ return a - b; });
+  var map = (cfg.setRewards && cfg.setRewards.map) || {};
+  var noRew = sets.filter(function(s){ return !map['Set ' + s]; });
+  if (noRew.length) notes.push('no SET REWARDS row for set ' + noRew.join(', ') + ': completing it pays nothing');
+  var noCards = Object.keys(map).filter(function(id){ var m = /^Set (\d+)$/.exec(id); return m && !cardKeysBySet[Number(m[1])]; });
+  if (noCards.length) notes.push(noCards.join(', ') + ' has a reward row but no cards in the CARD CATALOG: never completed');
+  var odd = sets.filter(function(s){ return cardKeysBySet[s].length !== cfg.cardsPerSet; });
+  if (odd.length) notes.push('set ' + odd.map(function(s){ return s + ' has ' + cardKeysBySet[s].length + ' cards'; }).join(', ') +
+    ' (Cards per Set says ' + cfg.cardsPerSet + '): played with the cards listed');
+  var skewW = (cfg.albumSetSkew || []).reduce(function(m, a){ return Math.max(m, a.length); }, 0);
+  var noSkew = skewW ? sets.filter(function(s){ return s > skewW; }) : [];
+  if (noSkew.length) notes.push('no ALBUM SET SKEW column (SET #n) for set ' + noSkew.join(', ') + ': drawn at weight 1');
+  if (cfg.panelSets > 0 && cfg.panelSets !== sets.length)
+    notes.push('SEASON BASICS says ' + cfg.panelSets + ' sets, the catalog has ' + sets.length + ' (the catalog is played)');
+}
+/** D127: the notes of the card sheets each side plays, for change_summary row 4 and the fill pop-ups. Never throws. */
+function cardNotes_(){
+  var out = [], was = _baseSide, seen = {};
+  [true, false].forEach(function(base){
+    try {
+      _baseSide = base;
+      var name = cardSheet_(SHEET_ALBUM), pk = cardSheet_(SHEET_PACK);
+      if (seen[name + pk]) return;
+      seen[name + pk] = 1;
+      var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+      if (!sh || !(sheetVals_(pk) || []).length) return;
+      loadCardCatalog_(loadPackConfig_(), sh).notes.forEach(function(t){ out.push(pk + ' / ' + name + ': ' + t); });
+    } catch (e){
+      out.push((base ? 'current' : 'redesign') + ' card configs could not be read (' + (e && e.message || e) + '): the collection rows read 0');
+    } finally { _baseSide = was; }
+  });
+  return out;
+}
+
 /** AlbumConfig -> the card catalog, its lookups, and a fresh-pool factory. Deterministic: build it
  *  once for the whole sim, not once per simulated player. */
 function loadCardCatalog_(cfg, album){
@@ -605,14 +716,29 @@ function loadCardCatalog_(cfg, album){
   }
   var aliased = {}, unresolved = {};
   var catalog = [];
-  catalogData.forEach(function(r){
-    if (!(r[0] && r[1] && r[4] && /^CARD/i.test(String(r[0])))) return;
+  // D127: the catalog is the card list; SET DETAIL VIEWS (Card Name | Rarity | Card ID, below it) only fills a
+  // name or a rarity the catalog row leaves blank - such a row used to be skipped in silence.
+  var notes = [], views = cardDetailViews_(catalogData), usedKeys = {}, blanks = [];
+  catalogData.forEach(function(r0){
+    if (!/^CARD[_\s-]*\d/i.test(String(r0[0] == null ? '' : r0[0]).trim())) return;
+    var r = r0.slice(), vw = views[String(r[0]).trim()] || {};
+    if (!r[1]) r[1] = vw.name || '';
+    if (!r[4]) r[4] = vw.rarity || '';
+    if (!(r[1] && r[4] && num(r[2]) > 0)){ blanks.push(String(r[0]).trim()); return; }
     var raw = String(r[4]).trim(), rar = resolveRarity(raw);
     if (!rar){ unresolved[raw] = (unresolved[raw] || 0) + 1; return; }
     if (rar !== raw) aliased[raw + ' -> ' + rar] = (aliased[raw + ' -> ' + rar] || 0) + 1;
+    // two cards with one name and rarity were ONE card to the sim, and an album counting both never completed
+    var key = r[1] + ' ' + rar;
+    if (usedKeys[key]){
+      notes.push(String(r[0]).trim() + ' has the name and rarity of another card ("' + key + '"): played as its own card');
+      key += ' [' + String(r[0]).trim() + (usedKeys[key + ' [' + String(r[0]).trim() + ']'] ? ' #' + catalog.length : '') + ']';
+    }
+    usedKeys[key] = true;
     catalog.push({ name: r[1], setNum: Number(r[2]), setName: String(r[3] == null ? '' : r[3]).trim(),
-                   rarity: rar, key: r[1] + ' ' + rar });
+                   rarity: rar, key: key });
   });
+  if (blanks.length) notes.push('NOT IN THE GAME - no name, set number or rarity in the CARD CATALOG: ' + blanks.join(', '));
   Object.keys(aliased).forEach(function(k){
     Logger.log('AlbumConfig rarity ' + k + ' (' + aliased[k] + ' cards) resolved by tier position - ' +
                'the two sheets name the same tier differently.');
@@ -637,6 +763,9 @@ function loadCardCatalog_(cfg, album){
   var cardKeysBySet = {};
   catalog.forEach(function(c){ (cardKeysBySet[c.setNum] = cardKeysBySet[c.setNum] || []).push(c.key); });
 
+  var poolQty = cardPoolQty_(cfg, catalog, catalogData, notes);        // D127: sized on THIS catalog
+  cardSetNotes_(cfg, cardKeysBySet, totalUnique, notes);
+
   // The pool: SNAP POOL quantities spread evenly across the catalog cards of each rarity
   // (remainder to the lowest indices). Rarity probability is therefore purely a pool property.
 
@@ -645,7 +774,7 @@ function loadCardCatalog_(cfg, album){
     catalog.forEach(function(c){ (byRarity[c.rarity] = byRarity[c.rarity] || []).push(c); });
     var p = {};
     for (var rarity in byRarity){
-      var qty = cfg.qtyByRarity[rarity];
+      var qty = poolQty[rarity];
       if (!qty) { Logger.log('No SNAP POOL Qty Count for rarity "' + rarity + '", skipping'); continue; }
       var cards = byRarity[rarity], base = Math.floor(qty / cards.length), rem = qty - base * cards.length;
       cards.forEach(function(c, i){ p[c.key] = (i < rem) ? base + 1 : base; });
@@ -667,7 +796,7 @@ function loadCardCatalog_(cfg, album){
   }
 
   return { catalog: catalog, rarityOf: rarityOf, setOf: setOf, cardKeysBySet: cardKeysBySet,
-           rarityRank: rarityRank, totalUnique: totalUnique,
+           rarityRank: rarityRank, totalUnique: totalUnique, poolQty: poolQty, notes: notes,
            buildFreshPool: buildFreshPool, poolBreakdown: poolBreakdown };
 }
 
