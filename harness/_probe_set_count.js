@@ -6,7 +6,7 @@
 // Scenario names: <rarity><count>w<skew>, joined by '+', e.g. E2w13 = two easy sets at skew 13. SK:a,b,.. = skew only.
 //   E = 4/3/2 cards of 1-2-3 star (as set 1), F = 3/3/2/1 (as set 2), M = 2/2/2/1/1/1 (as set 4), H = 1/1/1/2/2/2 (as set 8)
 //   X:<rarities>@<skew>,... = every set written out card by card, e.g. X:11112223@75,11122234@25
-//     (^5,5,4,4,3,2 after the last set = the SNAP POOL's Copies per rarity)
+//     (@250/13 = skew in album 1 / album 2; ^5,5,4,4,3,2 after the last set = the SNAP POOL's Copies per rarity)
 //   e / f = a SIX-card set of 3/2/1 / 2/2/1/1.  S6 = the same 72 cards in 12 sets of 6 (S8, S4 ... likewise)
 const fs = require('fs'), path = require('path');
 if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z14');
@@ -47,7 +47,7 @@ function PROBE(){
     } else if (/^X:/.test(name)){
       // every set written out: X:11112223@75,11122234@25,... = the rarity of each card @ the set's skew
       const first = a.findIndex(r => /^CARD_/.test(lab(r))), sets = name.slice(2).split('^')[0].split(','), cop = (name.split('^')[1] || '').split(',').map(Number), rows = [];
-      sets.forEach((x, i) => { const [mix, w] = x.split('@'); addCol(i + 1, +w); mix.split('').forEach((c, q) => rows.push(['CARD_' + ((i + 1) * 100 + q) + '_s' + (i + 1), 'S' + (i + 1) + ' card ' + q, i + 1, 'Set ' + (i + 1), stars[+c - 1]])); });
+      sets.forEach((x, i) => { const [mix, ww] = x.split('@'), w = ww.split('/'); addCol(i + 1, +w[0]); if (w[1]) p[sk + 3][i + 1] = +w[1]; mix.split('').forEach((c, q) => rows.push(['CARD_' + ((i + 1) * 100 + q) + '_s' + (i + 1), 'S' + (i + 1) + ' card ' + q, i + 1, 'Set ' + (i + 1), stars[+c - 1]])); });
       a.splice(first, last - first + 1, ...rows); p[row(p, 'Cards per Set')][1] = sets[0].split('@')[0].length;
       // Qty Count = Copies x THIS catalog's cards: on the current side the scenario edits AlbumConfig itself, so the engine cannot
       // recognise the old formula's number any more and would play the old pool (it did until 2026-12-23: album 1 read too easy)

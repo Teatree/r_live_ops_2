@@ -94,7 +94,7 @@ node harness/_probe_pbp_sp_days.js [--data v3z12] [--n 60]           # ...and ov
 node harness/_mock_spls.js [--data v3z13] [--n 2000]   # D125: the Season Pass local sim - the SP reader stops at its bar, mean points = the engine's season SPT,
                                  #   NEW = CURRENT x the SPT change player by player, requirement / reward edits by hand, data_sp_progress (data weeks, zeros,
                                  #   buyers, the Control arm skipped), seeds, ALL pooling, bands sum to 1, the menu run's layout (24; ~5 min). v3z13 = INITIATIVE (latest)
-node harness/_mock_zero_cfg.js [--data v3z14]    # D128: a ToF ticket / envelope the redesign pays nowhere is 0, ToF's unmodelled rewards follow the runs (13). v3z14 = LiveOpsCal_INITIATIVE of 2026-12-23
+node harness/_mock_zero_cfg.js [--data v3z14]    # D128: a ToF ticket / envelope the redesign pays nowhere is 0, ToF's unmodelled rewards follow the runs (13). v3z14 = LiveOpsCal_INITIATIVE of 2026-12-23, v3z15 = its (1) export of 14:01 the same day (10 card sets half set up)
 node harness/_mock_card_sets.js [--data v3z14]   # D127: a 9th card set typed on AlbumConfig_v2 + PackConfig_v2 reaches the pool, the season, change_summary, the album run and the play-by-play;
                                  #   S17-S19: a card row kept with its entry emptied = a smaller set (21, ~70 s)
 node harness/_probe_set_count.js [--data v3z14] [--n 150] [--which current|redesign] [--scn "base;S6;X:11112223@75,..."] [--out f.json]   # what another number of
