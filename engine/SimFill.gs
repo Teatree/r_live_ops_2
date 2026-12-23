@@ -72,7 +72,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD() like every other engine file.
-var SIMFILL_BUILD = 'SimFill.gs          D122 2026-11-26';
+var SIMFILL_BUILD = 'SimFill.gs          D128 2026-12-23';
 
 /**
  * The sheets to scan. REFRESH_SHEETS (EcoGainsSim_v4.gs) is the list refreshSims_ already
@@ -972,6 +972,9 @@ function fillAllSims(){
   // D112: the per-segment collection ladders (Hatchling): gates whose requirement / rewards differ between the sheets
   if (typeof collNotes_ === 'function'){ var cln = collNotes_();
     if (cln.length) lines.push('', 'HATCHLING HIDEAWAY - what the redesign sheet changes against the base sheet:', '   ' + cln.join('\n   ')); }
+  // D128: a base sheet that pays no ToF ticket where the export measured some
+  if (typeof zeroCfgNotes_ === 'function'){ var zcn = zeroCfgNotes_();
+    if (zcn.length) lines.push('', 'TOF TICKETS - the base sheets do not match what was measured:', '   ' + zcn.join('\n   ')); }
   // D122: the Player Level row - the ladder reading, the data it waits for, the replay against the measured level-ups
   if (typeof plyNotes_ === 'function'){ var pln = plyNotes_();
     if (pln.length) lines.push('', 'PLAYER LEVEL - what its row rests on:', '   ' + pln.join('\n   ')); }

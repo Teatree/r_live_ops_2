@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D126  2026-12-11';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D128  2026-12-23';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -2733,6 +2733,99 @@ function anchorOne_(m, c, n){
   if (m > 0) return m + n;                  // the base walk never paid it: the export plus the addition
   return n;                                 // neither the data nor the base: an addition
 }
+// ---- D128 (2026-12-23): a resource the redesign's config pays NOWHERE is 0 on the redesign side ----
+// anchorOne_'s second rule (the export shows it, the base walk pays nothing -> export + addition) is for a base
+// ladder the model cannot see paying. It also fired where the REDESIGN pays none: LiveOpsCal_INITIATIVE
+// (2026-12-23) has every ToF ticket taken off RM_1st_v2 / RM_2nd_v2 AND off the base RM_1st / RM_2nd, so the walk over
+// cal_curr was 0 and the measured 2.09 tickets per player were carried into NEW whole. Same on Hatchling: the
+// base gate that pays the ticket is past what the low segments reach, HH_v2 pays none, NEW kept the export's amount.
+// Now, where the walk pays the resource on NEITHER side and the redesign's own sheet has the column and no amount
+// in it anywhere, NEW = 0 - when the base sheet does pay it, or for a ToF ticket whatever the base sheet says (a
+// ticket has no other origin than its config cell; a base sheet without one contradicts the export and is named:
+// zeroCfgNotes_). An envelope neither sheet pays stays carried. A sheet or column that cannot be found = unknown =
+// the old rule. ZERO_CFG_IS_ZERO = false restores it everywhere.
+var ZERO_CFG_IS_ZERO = true;
+var _cfgPaysCache = {};
+/** The sheets a source's rewards are read from on one side: [{sheet, r0, r1}] (0-based; none = the whole sheet), or null. */
+function cfgSheets_(cat, base, ctx){
+  var out = [], vars = [null];
+  if (cat === 'Rainbow Maker')
+    return RM_HALF_SHEETS.map(function(n){ return { sheet: rmConfigByName_(n, base).sheet }; });
+  if (cat === 'Night Sky')
+    return (base ? ['NS', 'NS_weekday'] : ['NS_v2', 'NS_v2_weekday']).filter(function(n){ return sheetVals_(n).length > 0; })
+      .map(function(n){ return { sheet: n }; });
+  var lb = LB_R_SPECS[cat], coll = COLL_R_SPECS[cat];
+  if (!lb && !coll) return null;
+  var insts = ((base ? ctx.calCur : ctx.calNew) || {})[(typeof CAL_LABEL !== 'undefined' && CAL_LABEL[cat]) || cat] || [];
+  insts.forEach(function(x){ if (x.variant && vars.indexOf(x.variant) < 0) vars.push(x.variant); });
+  vars.forEach(function(va){
+    var sp = va ? variantSpec_(lb || coll, va) : (lb || coll);
+    var nm = base ? (lb ? lbBaseSheet_(sp) : sp.base) : sp.v2;
+    if (lb){
+      out.push({ sheet: nm, hdr: sp.hdr, r0: sp.r0, r1: sp.r1 });
+      if (sp.ms) out.push({ sheet: nm, hdr: sp.ms.hdr, r0: sp.ms.r0, r1: sp.ms.r1 });
+    } else out.push({ sheet: nm, coll: sp });
+  });
+  return out;
+}
+/** Does the config of `cat` pay `res` anywhere on this side? true / false, or null when that cannot be told. */
+function cfgPays_(cat, res, base, seg, ctx){
+  var key = [cat, res, base ? 'b' : 'v', segCanon_(seg)].join('|');
+  if (_cfgPaysCache[key] !== undefined) return _cfgPaysCache[key];
+  var list = null, seen = false, pays = false;
+  try { list = cfgSheets_(cat, base, ctx); } catch (e){ list = null; }
+  if (!list || !list.length) return (_cfgPaysCache[key] = null);
+  for (var i = 0; i < list.length && !pays; i++){
+    var it = list[i], v = sheetVals_(it.sheet), found = false;
+    if (!v.length) return (_cfgPaysCache[key] = null);
+    // Hatchling: the segment's own block (ALL is its members, so any block counts there)
+    var lad = (it.coll && it.coll.blocks && segCanon_(seg) !== SEG_ALL) ? collBlockLadder_(it.sheet, it.coll, seg) : null;
+    for (var h = 0; h < v.length; h++){
+      if (it.hdr != null && h !== it.hdr) continue;
+      var row = v[h] || [], c0 = -1, n = 0, c;
+      for (c = 0; c < row.length; c++) if (RES_MAP[String(row[c] == null ? '' : row[c]).trim()]){ if (c0 < 0) c0 = c; n++; }
+      if (n < 3) continue;
+      // the first run of FILLED headers (COOP Token / Avatar sit inside it and are no engine resource; a blank
+      // header cell ends it: the helper blocks to the right are not the config)
+      var c1 = c0;
+      while (c1 + 1 < row.length && String(row[c1 + 1] == null ? '' : row[c1 + 1]).trim() !== '') c1++;
+      var col = null;
+      for (c = c0; c <= c1 && col == null; c++) if (RES_MAP[String(row[c]).trim()] === res) col = c;
+      if (col == null) continue;
+      found = true;
+      var a = (it.r0 != null) ? it.r0 : h + 1, z = (it.r1 != null) ? it.r1 : v.length - 1;
+      for (var r = a; r <= z && !pays && !lad; r++) if (num((v[r] || [])[col]) > 0) pays = true;
+    }
+    if (!found) return (_cfgPaysCache[key] = null);
+    if (lad) (lad.rews || []).forEach(function(rw){ if (num(rw[res]) > 0) pays = true; });
+    seen = true;
+  }
+  return (_cfgPaysCache[key] = pays ? true : (seen ? false : null));
+}
+/** True when the redesign side of a measured amount the walk pays on neither side is 0 (see above). */
+function redesignPaysNone_(cat, res, seg, ctx){
+  if (!ZERO_CFG_IS_ZERO || !ctx || cfgPays_(cat, res, false, seg, ctx) !== false) return false;
+  return res === TOF_TICKET || cfgPays_(cat, res, true, seg, ctx) === true;
+}
+/** Sources whose BASE sheet pays no ToF ticket although the export measured some (change_summary row 4, the pop-up). */
+function zeroCfgNotes_(){
+  var out = [], ctx;
+  if (!ZERO_CFG_IS_ZERO) return out;
+  try { ctx = Context.get(); } catch (e){ return out; }
+  if (!ctx || !ctx.ds) return out;
+  Object.keys(LB_R_SPECS).concat(Object.keys(COLL_R_SPECS), ['Rainbow Maker', 'Night Sky']).forEach(function(cat){
+    if (cfgPays_(cat, TOF_TICKET, true, SEG_ALL, ctx) !== false) return;
+    var m = 0;
+    ctx.ds.segs().forEach(function(sg){ ['NONPAYER', 'PAYER'].forEach(function(p){ m = Math.max(m, num(ctx.ds.dataRow(cat, sg, p)[TOF_TICKET])); }); });
+    if (!(m > 1e-9)) return;
+    var names = {};
+    cfgSheets_(cat, true, ctx).forEach(function(x){ names[x.sheet] = 1; });
+    out.push(cat + ': the export measured ToF tickets, but the base sheet (' + Object.keys(names).join(', ') + ') pays none. The base sheet should hold ' +
+             'what ran live - put its tickets back. ' + (cfgPays_(cat, TOF_TICKET, false, SEG_ALL, ctx) === false
+               ? 'NEW reads 0 tickets (the redesign pays none).' : 'Until then NEW = the export + the redesign\'s tickets, not a change on it.'));
+  });
+  return out;
+}
 // D109 (2026-11-18): while the CARD SIM reads its inflow (cardSeasonPre_ sets _cardModelLevel), the export anchoring
 // stands down on the redesign side as it always has on the measured side (_baseSide). The card sim's envelopes are put
 // on the data's level by the album calibration (k = measured / the core's own MODEL grants), so an export-anchored
@@ -2759,7 +2852,10 @@ function exportAnchorBottomUp_(cat, seg, payer, ctx, row){
   var anc = (cat === 'Season Pass (Free)') ? spFreePacksSynth_(seg, payer, ctx.ds) : packAnchorRow_(cat, seg, payer);
   if (!anc) return row;
   var out = copyRow_(row);
-  BOTTOMUP_RES.forEach(function(r){ out[r] = anchorOne_(num(exp[r]), num(anc[r]), num(row[r])); });
+  BOTTOMUP_RES.forEach(function(r){
+    var m = num(exp[r]), c = num(anc[r]), n = num(row[r]);
+    out[r] = (m > 0 && !(c > 1e-9) && !(n > 1e-9) && redesignPaysNone_(cat, r, seg, ctx)) ? 0 : anchorOne_(m, c, n);   // D128
+  });
   return out;
 }
 
@@ -3502,6 +3598,7 @@ function resetModuleCaches_(){
   _nsDataCache = undefined; _nsCurveCache = {}; _nsNoteSet = {}; _nsNotes = [];   // D106: Night Sky round data
   _nsReplayCache = {};                                   // D111: Night Sky ladder replays
   _collBlockCache = {}; _collNoteSet = {}; _collNotes = [];   // D108 / D112: per-segment collection blocks + notes
+  _cfgPaysCache = {};                                    // D128: which config pays which resource
   _plyCache = {};                                        // D122: the player-level ladders, sample and replays
   if (typeof _settleCache !== 'undefined') _settleCache = null;       // EcoGainsSim_Daily.gs
   if (typeof _econPick !== 'undefined') _econPick = null;            // D94 (EcoGainsSim_Daily.gs)
@@ -5785,6 +5882,7 @@ function simRainbowMaker(seg, payer, ctx){
   RESOURCES.forEach(function(r){
     var m = num(data[r]), c = num(walkCur[r]), n = num(walkNew[r]);
     if (m > 0 && c > 1e-9)  out[r] = m * n / c;          // anchored
+    else if (m > 0 && !(n > 1e-9) && redesignPaysNone_('Rainbow Maker', r, seg, ctx)) out[r] = 0;   // D128: the redesign pays none
     else if (m > 0)         out[r] = m + n;              // export has it, the base ladder never paid it: additive
     else                    out[r] = n;                  // export silent (packs, tickets, traces): the walk, both sides
   });

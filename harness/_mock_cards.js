@@ -95,7 +95,9 @@ const DATA_ALIASES = { collections: '_mockdata_collections.json', main: '_mockda
     v3z11: '_mockdata_v3z11.json',
     // LiveOpsCal_INITIATIVE (5), 2026-11-27: the Player Level pull - data_ply_lvl (39.6k sampled players), data_ply_lvl_table (levels 1-916),
     // 'Player Level' in data_econ_daily_by_source; data_gains re-pulled on a larger cohort but WITHOUT the category (its Core rows still hold it)
-    v3z12: '_mockdata_v3z12.json', v3z13: '_mockdata_v3z13.json' };
+    v3z12: '_mockdata_v3z12.json', v3z13: '_mockdata_v3z13.json',
+    // LiveOpsCal_INITIATIVE, 2026-12-23 10:51 export
+    v3z14: '_mockdata_v3z14.json' };
 function dataPath(){
   const i = process.argv.indexOf('--data');
   const pick = (i >= 0 && process.argv[i + 1]) ? process.argv[i + 1] : 'collections';

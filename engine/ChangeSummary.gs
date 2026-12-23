@@ -615,6 +615,11 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp, albInfo
     var pln = plyNotes_();
     if (pln.length) red.push('PLAYER LEVEL (D122): ' + pln.join(' / '));
   }
+  // D128: a base sheet that pays no ticket where the export measured some
+  if (typeof zeroCfgNotes_ === 'function'){
+    var zcn = zeroCfgNotes_();
+    if (zcn.length) red.push('TOF TICKETS (D128): ' + zcn.join(' / '));
+  }
   red.push('The sheet holds values: an edit to any input sheet after this run turns row 2 red (STALE) until the next fill.');
   r4[0] = red.join('   |   ');
   L.cols.forEach(function(col, c){
