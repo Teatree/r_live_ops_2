@@ -99,7 +99,7 @@
 
 // Build stamp. Read back by ECOGAINS_BUILD() so "is the pasted code current?"
 // is answerable from the sheet instead of from memory.
-var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D128  2026-12-23';
+var ENGINE_BUILD  = 'EcoGainsSim_v4.gs  D129  2026-12-23';
 
 
 // TRUE: config/data/calendar edits automatically regenerate the simulated gains.
@@ -8425,6 +8425,9 @@ function ECOGAINS_BUILD(nonce){
   row('ToF is in the refresh list (D35)', REFRESH_SHEETS.indexOf('ToF') >= 0, true);
   row('categories (D122: Player Level appended)', CATEGORY_ORDER.length, 31);
   row('Player Level is a simulated source (D122)', has('simPlayerLevel') && SOURCES['Player Level'] === simPlayerLevel, true);
+  row('card sets follow the AlbumConfig catalog (D127)', has('cardNotes_') && has('CARD_POOL_FOLLOWS_CATALOG'), true);
+  row('a ticket the redesign pays nowhere is 0 (D128)', has('redesignPaysNone_') && ZERO_CFG_IS_ZERO === true, true);
+  row('change_summary: absolute change table (D129)', has('CS_TABLES') ? CS_TABLES.length : 0, 7);
   // D120: the play-by-play is a menu run that opens the day's envelopes with the card sim's own routine
   row('play-by-play is the menu run (D120)', has('pbpFill_') && has('pbpDay_'), true);
   row('card season can stop before a day (D120)', has('runOneCardSeason_') && src('runOneCardSeason_').indexOf('stopBeforeDay') >= 0, true);

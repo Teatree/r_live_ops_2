@@ -972,6 +972,9 @@ function fillAllSims(){
   // D112: the per-segment collection ladders (Hatchling): gates whose requirement / rewards differ between the sheets
   if (typeof collNotes_ === 'function'){ var cln = collNotes_();
     if (cln.length) lines.push('', 'HATCHLING HIDEAWAY - what the redesign sheet changes against the base sheet:', '   ' + cln.join('\n   ')); }
+  // D127: the card configs - sets without cards or rewards, cards without a name / rarity
+  if (typeof cardNotes_ === 'function'){ var cdn = cardNotes_();
+    if (cdn.length) lines.push('', 'CARD SETS - what the card configs hold that the sim cannot use as typed:', '   ' + cdn.join('\n   ')); }
   // D128: a base sheet that pays no ToF ticket where the export measured some
   if (typeof zeroCfgNotes_ === 'function'){ var zcn = zeroCfgNotes_();
     if (zcn.length) lines.push('', 'TOF TICKETS - the base sheets do not match what was measured:', '   ' + zcn.join('\n   ')); }

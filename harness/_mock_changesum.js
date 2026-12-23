@@ -83,6 +83,9 @@ function GATES() {
         setGradientMinpointWithValue: (col, t, v) => { rule.points.push(['min', v, col]); return b; },
         setGradientMidpointWithValue: (col, t, v) => { rule.points.push(['mid', v, col]); return b; },
         setGradientMaxpointWithValue: (col, t, v) => { rule.points.push(['max', v, col]); return b; },
+        setFontColor: (c) => { rule.font = c; return b; },
+        whenNumberGreaterThan: (v) => { rule.when = ['>', v]; return b; }, whenNumberLessThan: (v) => { rule.when = ['<', v]; return b; },
+        whenTextStartsWith: (v) => { rule.when = ['starts', v]; return b; },
         build: () => rule };
       return b;
     },
@@ -289,7 +292,7 @@ function GATES() {
   // ---------------------------------------------------------------- 1. layout
   const L = csLayout_(), W = 2 + RESOURCES.length, HR = CS_HEADER_ROW;
   const expectCols = CS_KEYS.length + CS_TABLES.length * W + (CS_TABLES.length - 1);
-  check('column plan: keys + 6 tables of Source/VALUE/' + RESOURCES.length + ' resources + 5 spacers', L.nCols === expectCols && res1.cols === expectCols, L.nCols + ' vs ' + expectCols);
+  check('column plan: keys + 7 tables of Source/VALUE/' + RESOURCES.length + ' resources + 6 spacers', L.nCols === expectCols && res1.cols === expectCols, L.nCols + ' vs ' + expectCols);
   {
     const hdr = V()[HR - 1], bar = V()[HR - 2];
     let ok = CS_KEYS.every((k, i) => hdr[i] === k), tOk = true;
@@ -300,7 +303,7 @@ function GATES() {
       if (ti < CS_TABLES.length - 1 && hdr[s + W] !== '') ok = false;
     });
     check('row ' + HR + ' names every column: the keys, then Source, VALUE and RESOURCES in order, per table', ok);
-    check('row ' + (HR - 1) + ' carries the six table titles in order (current, current share, new, new share, %, pp)', tOk,
+    check('row ' + (HR - 1) + ' carries the seven table titles in order (current, current share, new, new share, %, pp, absolute)', tOk,
           CS_TABLES.map((t, ti) => bar[L.start[ti]]).join(' | '));
   }
   const days = windowDays_();
@@ -553,6 +556,33 @@ function GATES() {
   }
   check('the fill refreshes the export_scale table first (D87)', !!data['export_scale'] && (data['export_scale'].values || []).length > 4);
 
+  // ---------------------------------------------------------------- 4b. D129: the absolute-change table (rightmost)
+  {
+    const prices = csPrices_(), un = (s) => Number(String(s).replace(/,/g, ''));
+    let bad = 0, n = 0, first = '', vb = 0, up = 0, down = 0, same = 0, empty = 0;
+    blocks.forEach(b => [['TOTAL', b.r0]].concat(Object.keys(b.rows).map(c => [c, b.rows[c]])).forEach(([cat, r]) => {
+      const dv = N(cell(r, col(2, 'VALUE'))) - N(cell(r, col(0, 'VALUE')));
+      if (typeof cell(r, col(6, 'VALUE')) !== 'number' || !near(cell(r, col(6, 'VALUE')), dv, 1e-9)) vb++;
+      RESOURCES.forEach(res => { n++;
+        const c = N(cell(r, col(0, res))), w = N(cell(r, col(2, res))), x = String(cell(r, col(6, res))), d = w - c;
+        let ok;
+        if (Math.abs(c) < 1e-12 && Math.abs(w) < 1e-12){ ok = x === ''; empty++; }
+        else if (x === '0'){ ok = Math.abs(d) < 5.1e-5; same++; }
+        else { const m = /^([+-])([\d,]+\.\d+) \((-?)c([\d,.]+)\)$/.exec(x);
+          const dec = m ? m[2].split('.')[1].length : 0, coin = Math.abs(d) * num(prices[res]);
+          ok = !!m && (m[1] === '+') === (d > 0) && Math.abs(un(m[2]) - Math.abs(d)) <= 0.5001 * Math.pow(10, -dec) &&
+               Math.abs(un(m[4]) - coin) <= 0.5001 * (m[4].indexOf('.') >= 0 ? 0.1 : 1) && (m[3] === '-') === (d < 0 && un(m[4]) > 0);
+          if (d > 0) up++; else down++; }
+        if (!ok){ bad++; first = first || (cat + ' ' + res + ' ' + c + ' -> ' + w + ' reads ' + x); } });
+    }));
+    check('D129: every absolute-change cell = NEW - CURRENT in units and its coin value at item_vals', bad === 0 && up > 0 && down > 0, n + ' cells (' + up + ' up, ' + down + ' down, ' + same + ' unchanged, ' + empty + ' empty) ' + bad + ' off ' + first);
+    check('D129: VALUE of that table is a number = NEW value - CURRENT value', vb === 0, vb + ' off');
+    check('D129: the wording', csAbsText_(1, 2.4, 40, 2) === '+1.40 (c56)' && csAbsText_(2.4, 1, 40, 2) === '-1.40 (-c56)' && csAbsText_(0, 0, 40, 2) === '' &&
+          csAbsText_(3, 3, 40, 2) === '0' && csAbsText_(0, 1234.5, 1, 2) === '+1,234.50 (c1,235)' && csAbsText_(0, 0.001, 40, 2) === '+0.0010 (c0.0)',
+          [csAbsText_(1, 2.4, 40, 2), csAbsText_(0, 1234.5, 1, 2)].join(' | '));
+    check('D129: text cells are formatted as text before they are written (a leading + is not parsed)', REC[CS_SHEET_NAME].fmt[blocks[0].r0 + ',' + col(6, 'HC')] === '@');
+  }
+
   // ---------------------------------------------------------------- 5. formatting wiring
   {
     const rec = REC[CS_SHEET_NAME];
@@ -564,7 +594,8 @@ function GATES() {
     check('TOTAL rows bold, source rows not', rec.fw[b0.r0 + ',' + col(0, 'HC')] === 'bold' && rec.fw[r + ',' + col(0, 'HC')] === 'normal');
     check('one filter, on the header row, over every row and column', rec.filter && rec.filter.r === HR && rec.filter.c === 1 &&
           rec.filter.nr === V().length - HR + 1 && rec.filter.nc === L.nCols, rec.filter ? JSON.stringify({ r: rec.filter.r, nr: rec.filter.nr, nc: rec.filter.nc }) : 'none');
-    check('colour scales on the two share and two change tables (data rows only)', rec.rules.length === 4 &&
+    check('colour scales on the two share and two change tables (data rows only), sign colours on the absolute one', rec.rules.length === 8 && rec.rules.filter(x => x.when).length === 4 &&
+          rec.rules.filter(x => x.when).every(x => x.ranges[0].getColumn() > L.start[6]) &&
           rec.rules.every(x => x.ranges[0].getRow() === HR + 1 && x.ranges[0].getNumRows() === V().length - HR));
     check('a rule opens every block, a heavier one the daily section', rec.borders.length === 36 && rec.borders.filter(x => x.style === 'SOLID_THICK').length === 1);
     check('gridlines hidden (sim-sheet style)', rec.gridHidden);

@@ -78,7 +78,7 @@
  ************************************************************************************************/
 
 // Build stamp, read back by ECOGAINS_BUILD().
-var CHANGESUM_BUILD = 'ChangeSummary.gs  D126 2026-12-11';
+var CHANGESUM_BUILD = 'ChangeSummary.gs  D129 2026-12-23';
 
 var CS_SHEET = 'change_summary';
 var CS_SEGMENTS = ['0-9', '10-19', '20-39', '40-99', '100+'];   // the fallback: a pull with no data_seg_beh rows
@@ -102,7 +102,9 @@ var CS_TABLES = [
   { key: 'nw',    title: 'NEW - gain per player',                         fill: '#E2EFDA', tot: '#EEF6E9' },
   { key: 'nwSh',  title: 'NEW - share of the block total',               fill: '#E2EFDA', tot: '#EEF6E9' },
   { key: 'pct',   title: 'NEW vs CURRENT - % change in gain',            fill: '#FCE5CD', tot: '#FDF1E3' },
-  { key: 'pp',    title: 'NEW vs CURRENT - share change (percentage points)', fill: '#FCE5CD', tot: '#FDF1E3' }
+  { key: 'pp',    title: 'NEW vs CURRENT - share change (percentage points)', fill: '#FCE5CD', tot: '#FDF1E3' },
+  // D129: NEW - CURRENT in units with the coin value of that change, e.g. '+1.40 (c56)' (TEXT; VALUE is a number, in coins)
+  { key: 'abs',   title: 'NEW vs CURRENT - absolute change (c = its coin value, item_vals)', fill: '#FFF2CC', tot: '#FFF9E6' }
 ];
 var CS_EPS = 1e-12;
 var CS_RED = '#CC0000';
@@ -142,8 +144,8 @@ function fillChangeSummary(){
   var L = csLayout_();
   var head = csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp, albInfo);
   var body = [], marks = [];                          // marks: {total, first, fmtAbs}
-  [{ label: days + ' days', k: 1, fmtAbs: '#,##0.00' },
-   { label: 'Daily avg', k: 1 / days, fmtAbs: '#,##0.000' }].forEach(function(per, pi){
+  [{ label: days + ' days', k: 1, fmtAbs: '#,##0.00', dec: 2 },
+   { label: 'Daily avg', k: 1 / days, fmtAbs: '#,##0.000', dec: 3 }].forEach(function(per, pi){
     blocks.forEach(function(b, bi){
       var rows = csBlockRows_(b, per, prices, groupOf, L, standIn);
       rows.forEach(function(r, ri){
@@ -615,6 +617,11 @@ function csHeadRows_(L, ctx, days, extras, ss, popInfo, standIn, allCmp, albInfo
     var pln = plyNotes_();
     if (pln.length) red.push('PLAYER LEVEL (D122): ' + pln.join(' / '));
   }
+  // D127: what the card configs hold that the card sim cannot use as typed (sets without cards or rewards ...)
+  if (typeof cardNotes_ === 'function'){
+    var cdn = cardNotes_();
+    if (cdn.length) red.push('CARD SETS (D127): ' + cdn.join(' / '));
+  }
   // D128: a base sheet that pays no ticket where the export measured some
   if (typeof zeroCfgNotes_ === 'function'){
     var zcn = zeroCfgNotes_();
@@ -668,6 +675,7 @@ function csBlockRows_(b, per, prices, groupOf, L, standIn){
         else if (t.key === 'curSh') x = shC;
         else if (t.key === 'nwSh') x = shN;
         else if (t.key === 'pct') x = (Math.abs(c) < CS_EPS) ? (Math.abs(n) < CS_EPS ? '' : 'new') : n / c - 1;
+        else if (t.key === 'abs') x = (r === 'VALUE') ? n - c : csAbsText_(c, n, prices[r], per.dec);
         else x = (shC === '' && shN === '') ? '' : 100 * ((shN === '' ? 0 : shN) - (shC === '' ? 0 : shC));
         row.push(x);
       });
@@ -683,6 +691,25 @@ function csBlockRows_(b, per, prices, groupOf, L, standIn){
                   { cur: function(r){ return get(cat, 'cur', r); }, nw: function(r){ return get(cat, 'nw', r); } }));
   });
   return out;
+}
+/** D129: '+1.40 (c56)' = the change in units and what it is worth in coins (the item's item_vals price x the change).
+ *  '' where neither calendar pays it, '0' where nothing changed. A change too small for `dec` decimals gets four. */
+function csAbsText_(c, n, price, dec){
+  if (Math.abs(c) < CS_EPS && Math.abs(n) < CS_EPS) return '';
+  var d = n - c, a = Math.abs(d);
+  if (a <= 1e-9 * Math.max(Math.abs(c), Math.abs(n))) return '0';
+  var u = a.toFixed(dec);
+  if (!(Number(u) > 0)) u = a.toFixed(4);
+  if (!(Number(u) > 0)) return '0';
+  var s = (d > 0) ? '+' : '-';
+  if (price == null) return s + csThou_(u) + ' (no price)';
+  var v = a * num(price), t = v.toFixed(v < 9.95 ? 1 : 0);
+  return s + csThou_(u) + ' (' + (d < 0 && Number(t) > 0 ? '-' : '') + 'c' + csThou_(t) + ')';
+}
+function csThou_(s){
+  var p = String(s).split('.');
+  p[0] = p[0].replace(/\B(?=(\d{3})+$)/g, ',');
+  return p.join('.');
 }
 function csModelOf_(cat, bu, standIn){
   if (CATEGORY_ORDER.indexOf(cat) < 0) return 'export only';
@@ -702,6 +729,7 @@ function csFmt_(col, fmtAbs){
   if (key === 'cur' || key === 'nw') return (col.res === 'VALUE') ? '#,##0.0' : fmtAbs;
   if (key === 'curSh' || key === 'nwSh') return '0.0%';
   if (key === 'pct') return '+0.0%;-0.0%;0.0%';
+  if (key === 'abs') return (col.res === 'VALUE') ? '+#,##0.0;-#,##0.0;0.0' : '@';   // '@' or '+1.4 (c56)' is parsed
   return '+0.00" pp";-0.00" pp";0.00" pp"';
 }
 /** Colour scales on the numeric columns of the share and change tables (data rows only). */
@@ -721,5 +749,12 @@ function csRules_(sh, L, nRows){
   scale(3, 0, null, 0.5, '#FFFFFF', null, '#93C47D');           // NEW share
   scale(4, -0.1, 0, 0.1, '#E67C73', '#FFFFFF', '#57BB8A');      // % change: +-10% at the ends
   scale(5, -5, 0, 5, '#E67C73', '#FFFFFF', '#57BB8A');          // share change: +-5 pp at the ends
+  // D129: the absolute change is text, so its colour is the sign's (green up, red down)
+  var val = sh.getRange(CS_HEADER_ROW + 1, L.start[6] + 2, n, 1), txt = sh.getRange(CS_HEADER_ROW + 1, L.start[6] + 3, n, L.width - 2);
+  var rule = function(rng, how, arg, color){
+    rules.push(SpreadsheetApp.newConditionalFormatRule().setRanges([rng])[how](arg).setFontColor(color).build());
+  };
+  rule(val, 'whenNumberGreaterThan', 0, '#38761D'); rule(val, 'whenNumberLessThan', 0, '#CC0000');
+  rule(txt, 'whenTextStartsWith', '+', '#38761D');  rule(txt, 'whenTextStartsWith', '-', '#CC0000');
   return rules;
 }
