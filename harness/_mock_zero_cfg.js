@@ -59,6 +59,17 @@ function GATES(){
     check('Z9 Hatchling 0-9, no ticket on HH_v2, the base gate out of reach: NEW 0', h.m > 0 && h.n === 0, h.m.toFixed(3) + ' -> ' + h.n);
     restore();
   }
+  // D128b: ToF rewards the walk never pays follow the runs
+  {
+    const walk = () => { const x = ctxNew(), m = measuredRow_('ToF', cell[0], cell[1], x.ds), n = resultRow_('ToF', cell[0], cell[1], x), a = tofSynth_(cell[0], cell[1]);
+      return { m, n, rest: RESOURCES.filter(r => num(m[r]) > 0 && !(num(a[r]) > 1e-9)) }; };
+    HALF.concat(V2).forEach(n => setAll(n, null));
+    const w = walk(), q = w.rest.map(r => num(w.n[r]) / num(w.m[r]));
+    check('Z12 ToF rewards past the modelled cash-out shrink with the runs, all by one factor', w.rest.length > 0 && q[0] < 0.5 && q.every(x => Math.abs(x - q[0]) < 1e-9), w.rest.length + ' resources x ' + (q[0] || 0).toFixed(4));
+    TOF_REST_BY_RUNS = false; const o = walk(); TOF_REST_BY_RUNS = true;
+    check('Z13 the switch off carries them whole', o.rest.every(r => Math.abs(num(o.n[r]) - num(o.m[r])) < 1e-9));
+    restore();
+  }
   // an envelope neither sheet pays is carried, as before
   {
     const x = ctxNew();

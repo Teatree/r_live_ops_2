@@ -3586,7 +3586,7 @@ function resetModuleCaches_(){
   _rmLiveCache = null; _rmLiveCell = {};                 // D77: data_rm_pace matchables
   _variantSpecCache = {}; _calLaneSet = null;            // D73
   _rmPaceCache = null;                                   // D72: data_rm_pace memo
-  _sheetValsCache = {}; _packAnchorCache = {}; _tofSynthCache = {}; _tofIncomeCache = {};
+  _sheetValsCache = {}; _packAnchorCache = {}; _tofSynthCache = {}; _tofSynthRuns = {}; _tofIncomeCache = {};
   _measSptCache = {}; _measSptBusyKeys = {}; _x2MinCache = {}; _x2MinBusyKeys = {};
   _tofBalCache = {}; _tofCfgCache = {}; _itemValsCache = null; _calDowCache = null; _calWinCache = null;
   _calGridDaysCache = null;                              // D79
@@ -3619,7 +3619,8 @@ function resetModuleCaches_(){
 // calendars therefore give DIFF 0; when a ToF_v2 sheet is wired into tofConfig_ the anchor keeps
 // reading the base one. TOF_ANCHORED = false restores the pre-D61 anchor (0) bit for bit.
 var TOF_ANCHORED = true;
-var _tofSynthBusy = false, _tofSynthCache = {};
+var TOF_REST_BY_RUNS = true;            // D128b, in simToF
+var _tofSynthBusy = false, _tofSynthCache = {}, _tofSynthRuns = {};   // _tofSynthRuns (D128b): the anchor walk's runs
 function tofSynth_(seg, payer){
   // D62: only its OWN re-entry stops it. The simulated ToF being in flight is no reason - the anchor
   // walks measured rows only - and a value that depended on the caller could not be cached.
@@ -3644,6 +3645,7 @@ function tofSynth_(seg, payer){
   if (!cfg) return (_tofSynthCache[key] = null);
   if (!run) return (_tofSynthCache[key] = null);
   if (!budget || !(budget.runs > 0)) return (_tofSynthCache[key] = zeroRow_());
+  _tofSynthRuns[key] = budget.runs;
   var out = zeroRow_();
   RESOURCES.forEach(function(r){ out[r] = num(run.bank[r]) * budget.runs; });
   if (SEASON_CUTOFF && budget.perDay && budget.perDay.length){        // D26, as in simToF
@@ -3699,7 +3701,14 @@ function simToF(seg, payer, ctx, cat){
       var ancT = tofSynth_(seg, payer);
       if (ancT){
         var outA = zeroRow_();
-        RESOURCES.forEach(function(r){ outA[r] = anchorOne_(num(expT[r]), num(ancT[r]), num(out[r])); });
+        // D128b (2026-12-23): what the export shows and the walk never pays (Comet, Bomb, Unlimited Red, the
+        // 3-5-star envelopes: stages past the assumed cash-out) follows the number of RUNS. It was carried whole, so
+        // with every ticket gone the runs fell to 0.6% and those rewards stayed at 100%. Same runs = as before.
+        var rCur = num(_tofSynthRuns[seg + '|' + payer]), rRuns = (TOF_REST_BY_RUNS && rCur > 0) ? budget.runs / rCur : 1;
+        RESOURCES.forEach(function(r){
+          var m = num(expT[r]), c = num(ancT[r]);
+          outA[r] = anchorOne_((m > 0 && !(c > 1e-9)) ? m * rRuns : m, c, num(out[r]));
+        });
         out = outA;
       }
     }
