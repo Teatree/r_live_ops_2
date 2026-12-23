@@ -5,6 +5,8 @@
 // most 1 / 2 / 3 cards short, sets completed so far, new cards per active player; plus album 1 completion.
 // Scenario names: <rarity><count>w<skew>, joined by '+', e.g. E2w13 = two easy sets at skew 13. SK:a,b,.. = skew only.
 //   E = 4/3/2 cards of 1-2-3 star (as set 1), F = 3/3/2/1 (as set 2), M = 2/2/2/1/1/1 (as set 4), H = 1/1/1/2/2/2 (as set 8)
+//   X:<rarities>@<skew>,... = every set written out card by card, e.g. X:11112223@75,11122234@25
+//     (^5,5,4,4,3,2 after the last set = the SNAP POOL's Copies per rarity)
 //   e / f = a SIX-card set of 3/2/1 / 2/2/1/1.  S6 = the same 72 cards in 12 sets of 6 (S8, S4 ... likewise)
 const fs = require('fs'), path = require('path');
 if (process.argv.indexOf('--data') < 0) process.argv.push('--data', 'v3z14');
@@ -42,6 +44,14 @@ function PROBE(){
       const W9 = [75, 25, 13, 8, 5, 4, 3, 3], nS = Math.ceil(72 / Z);
       for (let q = 0; q < nS; q++){ const x = q * 7 / (nS - 1), lo = Math.floor(x), hi = Math.min(7, lo + 1); addCol(q + 1, Math.round(Math.exp(Math.log(W9[lo]) * (1 - (x - lo)) + Math.log(W9[hi]) * (x - lo)))); }
       p[row(p, 'Cards per Set')][1] = Z;
+    } else if (/^X:/.test(name)){
+      // every set written out: X:11112223@75,11122234@25,... = the rarity of each card @ the set's skew
+      const first = a.findIndex(r => /^CARD_/.test(lab(r))), sets = name.slice(2).split('^')[0].split(','), cop = (name.split('^')[1] || '').split(',').map(Number), rows = [];
+      sets.forEach((x, i) => { const [mix, w] = x.split('@'); addCol(i + 1, +w); mix.split('').forEach((c, q) => rows.push(['CARD_' + ((i + 1) * 100 + q) + '_s' + (i + 1), 'S' + (i + 1) + ' card ' + q, i + 1, 'Set ' + (i + 1), stars[+c - 1]])); });
+      a.splice(first, last - first + 1, ...rows); p[row(p, 'Cards per Set')][1] = sets[0].split('@')[0].length;
+      // Qty Count = Copies x THIS catalog's cards: on the current side the scenario edits AlbumConfig itself, so the engine cannot
+      // recognise the old formula's number any more and would play the old pool (it did until 2026-12-23: album 1 read too easy)
+      const pq = row(p, 'SNAP POOL') + 2; stars.forEach((st, i) => { if (cop[i] > 0) p[pq + i][2] = cop[i]; p[pq + i][1] = Number(p[pq + i][2]) * rows.filter(r => r[4] === st).length; });
     } else if (/^SK:/.test(name)) name.slice(3).split(',').forEach((w, i) => addCol(i + 1, +w));
     else if (name !== 'base'){
       let k = 8;
@@ -64,7 +74,7 @@ function PROBE(){
     const { cfg, cat } = build(name), keys = Object.keys(cat.cardKeysBySet).map(Number);
     const R = {};
     albumInSeason_(WHICH, true, () => { perms.forEach((p, pi) => {
-      const w = num((ms[p.label] || {}).players) / N, c = { d: {}, alb: 0, w: num((ms[p.label] || {}).players), act: 0, stars: 0, setGain: 0 };
+      const w = num((ms[p.label] || {}).players) / N, c = { d: {}, alb: 0, w: num((ms[p.label] || {}).players), act: 0, stars: 0, setGain: 0, cd: {} };
       for (let i = 0; i < N; i++){
         let seen = 0;
         global.__dayHook = (day, on, col, done, idx, sets, uniq) => {
@@ -85,7 +95,7 @@ function PROBE(){
   const f = arg('--out', ''); if (f) fs.writeFileSync(f, JSON.stringify(out));
   names.forEach(name => { const x = out.scn[name], days = [1, 3, 7, 14, 21, 28], cells = Object.values(x.cells);
     const s = (d, k) => cells.reduce((a, c) => a + ((c.d[d] || {})[k] || 0), 0), W = cells.reduce((a, c) => a + c.w, 0);
-    say((name + ' (' + x.sets + ' sets, ' + x.cards + ')').padEnd(30) + ' <=1 ' + days.map(d => (100 * s(d, 'n1') / s(d, 'a')).toFixed(0).padStart(3)).join(' ') + ' | <=2 ' + days.map(d => (100 * s(d, 'n2') / s(d, 'a')).toFixed(0).padStart(3)).join(' ') +
+    say(((name.length > 60 ? name.slice(0, 200) + (name.split('^')[1] ? ' ^' + name.split('^')[1] : '') : name) + ' (' + x.sets + ' sets, ' + x.cards + ')').padEnd(30) + ' <=1 ' + days.map(d => (100 * s(d, 'n1') / s(d, 'a')).toFixed(0).padStart(3)).join(' ') + ' | <=2 ' + days.map(d => (100 * s(d, 'n2') / s(d, 'a')).toFixed(0).padStart(3)).join(' ') +
       ' | <=3 ' + days.map(d => (100 * s(d, 'n3') / s(d, 'a')).toFixed(0).padStart(3)).join(' ') + ' | sets/player ' + [7, 14, 28].map(d => (s(d, 'setsAll') / s(d, 'all')).toFixed(2)).join(' ') +
       ' | any set ' + [3, 7, 14, 28].map(d => (100 * s(d, 's1') / s(d, 'a')).toFixed(0)).join(' ') + ' | new cards ' + (s(28, 'uq') / s(28, 'all')).toFixed(1) + ' | album1 ' + (100 * cells.reduce((a, c) => a + c.w * c.alb, 0) / W).toFixed(1) + '% | stars ' + (cells.reduce((a, c) => a + c.w * c.stars, 0) / W).toFixed(0)); });
 }
