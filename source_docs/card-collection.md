@@ -389,3 +389,15 @@ the ECO dump (where `PackConfig` is pre-D19 and `loadPackConfig_` throws on load
 so the harness tests the layout the engine expects even before the sheets are imported. **Remove
 each entry once imported** — leaving one there makes the overlay replace the REAL sheet, and any
 formulas added to it, with a builder artefact (this happened to `Col_Cards_Daily`).
+
+## Adding a set (D127, 2026-12-23)
+
+The CARD CATALOG on `AlbumConfig_v2` is the list of sets. Nothing in the code knows the number 8.
+
+1. `AlbumConfig_v2`: insert rows directly under the last card, above SET DETAIL VIEWS: Card ID (`CARD_73_s9`), Card Name, Set # (9), Set Name, Rarity.
+2. `PackConfig_v2`: insert `Set 9` directly under `Set 8` in SET REWARDS (no blank row between).
+3. Optional: a `SET #9` column in ALBUM SET SKEW (without it the set is drawn at weight 1); SEASON BASICS counts.
+4. Run Album completion, then Fill change summary, then Fill all sims / Fill play-by-play.
+
+The snap pool follows by itself (Copies x the catalog's cards). SET DETAIL VIEWS is only a fallback for a blank name or rarity.
+What the two sheets disagree on is named on change_summary row 4 (`CARD SETS`). Gates: `node harness/_mock_card_sets.js`.
